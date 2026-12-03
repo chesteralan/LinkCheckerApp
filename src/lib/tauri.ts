@@ -29,7 +29,7 @@ export function normalizeUrl(raw: string): string {
  * optional field on update is sent as an empty string, which the backend treats as "clear".
  */
 function clearNulls<T extends object>(data: T, keys: readonly string[]): T {
-  const out: Record<string, unknown> = { ...data }
+  const out = { ...data } as Record<string, unknown>
   for (const k of keys) if (out[k] === null) out[k] = ''
   return out as T
 }
