@@ -32,7 +32,7 @@ export function A11yRunProvider({ children }: { children: ReactNode }) {
   useEffect(() => stopListening, [stopListening])
 
   const execute = useCallback(
-    async (audit: A11yAudit) => {
+    async (run: () => Promise<A11yReport | void>) => {
       // The backend assigns the report id; adopt it from the first event and ignore anything from
       // a different job (for example a re-run started from a report page, flagged `rerun: true`).
       let reportId: string | null = null
@@ -72,7 +72,8 @@ export function A11yRunProvider({ children }: { children: ReactNode }) {
         )
         // The command resolves only after the report is saved, and rejects with the same message
         // a11y:error carries, so the promise is the terminal signal.
-        await runA11yAudit(audit.id)
+        const returned = await run()
+        if (returned && !final.report) final.report = returned
 
         // Events and IPC replies travel separately, so a11y:complete may still be on its way:
         // give it a moment, then load the saved report directly.
@@ -94,12 +95,12 @@ export function A11yRunProvider({ children }: { children: ReactNode }) {
   )
 
   const start = useCallback(
-    (audit: A11yAudit) => {
+    (audit: A11yAudit, run?: () => Promise<A11yReport | void>) => {
       if (runningRef.current) return false
       runningRef.current = true
       stopListening()
       setState({ ...IDLE, audit, running: true })
-      void execute(audit)
+      void execute(run ?? (() => runA11yAudit(audit.id)))
       return true
     },
     [execute, stopListening],

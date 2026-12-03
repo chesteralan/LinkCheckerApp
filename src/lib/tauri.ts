@@ -9,6 +9,7 @@ import type {
   A11yCheckConfig,
   A11yReport,
   A11yReportInfo,
+  A11ySingleScanInfo,
   AuditConfig,
   LinkCheckResult,
   LinkCheckScan,
@@ -204,5 +205,12 @@ export const cancelA11yRun = () => invoke<void>('cancel_a11y_run')
 export const listA11yReports = () => invoke<A11yReportInfo[]>('list_a11y_reports')
 export const getA11yReport = (reportId: string) => invoke<A11yReport>('get_a11y_report', { reportId })
 export const deleteA11yReport = (reportId: string) => invoke<void>('delete_a11y_report', { reportId })
+export const runA11ySingleScan = (data: {
+  url: string
+  engine: string
+  a11yConfig: A11yCheckConfig
+  config: AuditConfig
+}) => invoke<A11yReport>('run_a11y_single_scan', data)
+export const listA11ySingleScans = () => invoke<A11ySingleScanInfo[]>('list_a11y_single_scans')
 export const rerunA11yPages = (reportId: string, urls?: string[]) =>
   invoke<A11yReport>('rerun_a11y_pages', { reportId, urls: urls ?? null })

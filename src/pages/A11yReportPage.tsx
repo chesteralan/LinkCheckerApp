@@ -5,6 +5,7 @@ import {
   getA11yReport,
   listA11yAudits,
   listA11yReports,
+  listA11ySingleScans,
   saveTextFile,
   deleteA11yReport,
   rerunA11yPages,
@@ -17,10 +18,17 @@ import { Modal } from '@/components/Modal'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { reportScore, scoreColor } from '@/utils/a11yScore'
 import { standardsLabel } from '@/utils/a11yStandards'
-import { a11yEngineLabel } from '@/utils/constants'
+import { SINGLE_URL_AUDIT_ID, a11yEngineLabel, singleScanUrl } from '@/utils/constants'
 import { a11yReportToHtml } from '@/lib/a11yReportHtml'
 import { toCsv, type CsvCell } from '@/utils/csv'
-import type { A11yReport, A11yIssue, A11yReportInfo, A11yProgressEvent } from '@/types'
+import type { A11yReport, A11yIssue, A11yProgressEvent } from '@/types'
+
+/** A report this one can be compared with; `url` is set for single-URL scans. */
+interface SiblingReport {
+  id: string
+  startedAt: string
+  url?: string
+}
 
 const SEVERITY_FILTERS = ['all', 'critical', 'serious', 'moderate', 'minor'] as const
 
@@ -34,7 +42,7 @@ export function A11yReportPage() {
   const [expanded, setExpanded] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [trend, setTrend] = useState<{ date: string; score: number }[]>([])
-  const [siblingReports, setSiblingReports] = useState<A11yReportInfo[]>([])
+  const [siblingReports, setSiblingReports] = useState<SiblingReport[]>([])
   const [showCompare, setShowCompare] = useState(false)
   const [rerunning, setRerunning] = useState(false)
   const [retryingUrl, setRetryingUrl] = useState<string | null>(null)
@@ -66,15 +74,27 @@ export function A11yReportPage() {
         setLoadedId(reportId)
         setTrend([])
         setSiblingReports([])
-        const audits = await listA11yAudits().catch(() => [])
-        if (!active) return
-        setAuditName(audits.find((a) => a.id === r.auditId)?.name ?? '')
+        let infos: { id: string; startedAt: string; timestampMs: number }[]
+        if (r.auditId === SINGLE_URL_AUDIT_ID) {
+          // Single-URL scans have no audit: any other single scan can be compared with this one,
+          // and the trend follows scans of the same URL.
+          const url = singleScanUrl(r)
+          setAuditName(url)
+          const scans = await listA11ySingleScans().catch(() => [])
+          if (!active) return
+          setSiblingReports(scans.filter((x) => x.id !== r.id))
+          infos = scans.filter((x) => x.url === url)
+        } else {
+          const audits = await listA11yAudits().catch(() => [])
+          if (!active) return
+          setAuditName(audits.find((a) => a.id === r.auditId)?.name ?? '')
 
-        const infos = (await listA11yReports().catch(() => []))
-          .filter((i) => i.auditId === r.auditId)
-          .sort((a, b) => b.timestampMs - a.timestampMs)
-        if (!active) return
-        setSiblingReports(infos.filter((i) => i.id !== r.id))
+          infos = (await listA11yReports().catch(() => []))
+            .filter((i) => i.auditId === r.auditId)
+            .sort((a, b) => b.timestampMs - a.timestampMs)
+          if (!active) return
+          setSiblingReports(infos.filter((i) => i.id !== r.id))
+        }
 
         const recent = infos.slice(0, 8)
         const scored = await Promise.all(
@@ -97,6 +117,8 @@ export function A11yReportPage() {
       active = false
     }
   }, [reportId])
+
+  const isSingle = report?.auditId === SINGLE_URL_AUDIT_ID
 
   const filteredResults = useMemo(() => {
     if (!report) return []
@@ -150,7 +172,9 @@ export function A11yReportPage() {
 
   async function handleExportHtml() {
     if (!report) return
-    await exportFile(`a11y-report-${auditName || reportId}.html`, a11yReportToHtml(report, auditName), 'HTML', 'html')
+    // A single scan's "name" is its URL, which is not a usable file name.
+    const fileName = isSingle ? `single-url-${reportId}` : auditName || reportId
+    await exportFile(`a11y-report-${fileName}.html`, a11yReportToHtml(report, auditName), 'HTML', 'html')
   }
 
   async function handleExport(format: 'json' | 'csv') {
@@ -223,7 +247,7 @@ export function A11yReportPage() {
     if (!reportId) return
     try {
       await deleteA11yReport(reportId)
-      navigate('/accessibility')
+      navigate(isSingle ? '/accessibility/single' : '/accessibility')
     } catch (e) {
       setConfirmDelete(false)
       setActionError(`Could not delete report: ${String(e)}`)
@@ -234,10 +258,16 @@ export function A11yReportPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <button onClick={() => navigate('/accessibility')} className="text-sm text-primary hover:underline">
-            &larr; Accessibility
+          <button
+            onClick={() => navigate(isSingle ? '/accessibility/single' : '/accessibility')}
+            className="text-sm text-primary hover:underline"
+          >
+            &larr; {isSingle ? 'Single URL scans' : 'Accessibility'}
           </button>
-          <h2 className="text-2xl font-bold">{auditName || 'Accessibility Report'}</h2>
+          <h2 className="text-2xl font-bold break-all">
+            {isSingle && <span className="block text-xs font-normal text-muted-foreground">Single URL scan</span>}
+            {auditName || 'Accessibility Report'}
+          </h2>
         </div>
         <div className="flex items-center gap-2">
           {erroredCount > 0 && (
@@ -537,7 +567,11 @@ export function A11yReportPage() {
         )}
       </div>
 
-      <Modal open={showCompare} onClose={() => setShowCompare(false)} title="Compare with another report">
+      <Modal
+        open={showCompare}
+        onClose={() => setShowCompare(false)}
+        title={isSingle ? 'Compare with another single URL scan' : 'Compare with another report'}
+      >
         <div className="space-y-2">
           {siblingReports.map((r) => (
             <button
@@ -549,7 +583,10 @@ export function A11yReportPage() {
               }}
               className="w-full text-left border border-border rounded-lg p-3 hover:border-primary transition-colors"
             >
-              <div className="text-sm font-medium">{new Date(r.startedAt).toLocaleString()}</div>
+              {r.url && <div className="text-sm font-medium truncate">{r.url}</div>}
+              <div className={r.url ? 'text-xs text-muted-foreground' : 'text-sm font-medium'}>
+                {new Date(r.startedAt).toLocaleString()}
+              </div>
               <div className="text-xs text-muted-foreground">{r.id.slice(0, 8)}</div>
             </button>
           ))}

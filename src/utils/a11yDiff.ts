@@ -12,6 +12,8 @@ export type PageDiffKind = 'regression' | 'improvement' | 'errored' | 'added' | 
 
 export interface PageDiff {
   url: string
+  /** The page's URL in B, when it differs from `url` (paired single-URL scans of different pages). */
+  urlB?: string
   kind: PageDiffKind
   addedIssues: A11yIssue[]
   resolvedIssues: A11yIssue[]
@@ -76,10 +78,19 @@ function excessIssues(from: A11yIssue[], to: A11yIssue[]): A11yIssue[] {
 /**
  * Compare two reports page by page. A is treated as "before" and B as
  * "after"; use {@link orderReportsByTime} first so the direction follows time.
+ *
+ * Pages are matched by URL. With `pairSinglePages`, two one-page reports are
+ * compared with each other even when their URLs differ (for example the same
+ * page on staging and production); the diff then carries B's URL as `urlB`.
  */
-export function diffReports(a: A11yReport, b: A11yReport): PageDiff[] {
+export function diffReports(a: A11yReport, b: A11yReport, options: { pairSinglePages?: boolean } = {}): PageDiff[] {
+  const pairedUrlB =
+    options.pairSinglePages && a.results.length === 1 && b.results.length === 1 && a.results[0].url !== b.results[0].url
+      ? b.results[0].url
+      : null
+  const resultsB = pairedUrlB ? [{ ...b.results[0], url: a.results[0].url }] : b.results
   const mapA = new Map(a.results.map((r) => [r.url, r]))
-  const mapB = new Map(b.results.map((r) => [r.url, r]))
+  const mapB = new Map(resultsB.map((r) => [r.url, r]))
   const allUrls = new Set([...mapA.keys(), ...mapB.keys()])
   const diffs: PageDiff[] = []
 
@@ -146,6 +157,8 @@ export function diffReports(a: A11yReport, b: A11yReport): PageDiff[] {
       errorB: null,
     })
   }
+
+  if (pairedUrlB) for (const d of diffs) d.urlB = pairedUrlB
 
   // Array.prototype.sort is stable, so pages keep report order within a kind.
   return diffs.sort((x, y) => DIFF_KIND_ORDER[x.kind] - DIFF_KIND_ORDER[y.kind])

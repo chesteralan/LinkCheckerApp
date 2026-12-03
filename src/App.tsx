@@ -19,6 +19,7 @@ import { AccessibilityPage } from '@/pages/AccessibilityPage'
 import { A11yReportPage } from '@/pages/A11yReportPage'
 import { A11yReportDiffPage } from '@/pages/A11yReportDiffPage'
 import { A11yRunPage } from '@/pages/A11yRunPage'
+import { A11ySingleScanPage } from '@/pages/A11ySingleScanPage'
 import { useHotkeys } from '@/hooks/useHotkeys'
 import { useRun } from '@/hooks/useRun'
 import { useStore } from '@/hooks/useStore'
@@ -189,6 +190,7 @@ function App() {
               <Route path="/link-checker/history" element={<LinkCheckHistoryPage />} />
               <Route path="/link-checker/history/:scanId" element={<LinkCheckScanPage />} />
               <Route path="/accessibility" element={<AccessibilityPage />} />
+              <Route path="/accessibility/single" element={<A11ySingleScanPage />} />
               <Route path="/accessibility/audits/:auditId/run" element={<A11yRunPage />} />
               <Route path="/accessibility/reports/diff/:idA/:idB" element={<A11yReportDiffPage />} />
               <Route path="/accessibility/reports/:reportId" element={<A11yReportPage />} />

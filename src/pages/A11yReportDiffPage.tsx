@@ -5,7 +5,10 @@ import { openExternal } from '@/lib/openExternal'
 import { A11yIssuesList } from '@/components/A11yIssuesList'
 import { reportScore, scoreColor } from '@/utils/a11yScore'
 import { diffReports, countDiffKinds, orderReportsByTime, type PageDiff } from '@/utils/a11yDiff'
+import { SINGLE_URL_AUDIT_ID, a11yEngineLabel, singleScanUrl } from '@/utils/constants'
 import type { A11yReport } from '@/types'
+
+const isSingle = (r: A11yReport) => r.auditId === SINGLE_URL_AUDIT_ID
 
 export function A11yReportDiffPage() {
   const { idA, idB } = useParams<{ idA: string; idB: string }>()
@@ -53,7 +56,13 @@ export function A11yReportDiffPage() {
   const names = current?.names ?? {}
   const loadError = current?.error ?? null
 
-  const diffs = useMemo(() => (reportA && reportB ? diffReports(reportA, reportB) : []), [reportA, reportB])
+  const diffs = useMemo(
+    () =>
+      reportA && reportB
+        ? diffReports(reportA, reportB, { pairSinglePages: isSingle(reportA) && isSingle(reportB) })
+        : [],
+    [reportA, reportB],
+  )
 
   if (loading)
     return (
@@ -72,6 +81,9 @@ export function A11yReportDiffPage() {
       </div>
     )
 
+  const label = (r: A11yReport) =>
+    isSingle(r) ? `Single URL scan of ${singleScanUrl(r)}` : (names[r.auditId] ?? r.auditId)
+  const enginesDiffer = (reportA.engine ?? '') !== (reportB.engine ?? '') && !!reportA.engine && !!reportB.engine
   const scoreA = reportScore(reportA)
   const scoreB = reportScore(reportB)
   const counts = countDiffKinds(diffs)
@@ -98,16 +110,23 @@ export function A11yReportDiffPage() {
 
       <div className="flex items-center gap-6 text-sm text-muted-foreground border border-border rounded-lg p-4 flex-wrap">
         <div>
-          <span className="font-medium text-foreground">A (older):</span> {names[reportA.auditId] ?? reportA.auditId} —{' '}
+          <span className="font-medium text-foreground">A (older):</span> {label(reportA)} —{' '}
           {new Date(reportA.startedAt).toLocaleString()}
           {scoreA != null && <span className={`ml-2 font-semibold ${scoreColor(scoreA)}`}>score {scoreA}</span>}
         </div>
         <div>
-          <span className="font-medium text-foreground">B (newer):</span> {names[reportB.auditId] ?? reportB.auditId} —{' '}
+          <span className="font-medium text-foreground">B (newer):</span> {label(reportB)} —{' '}
           {new Date(reportB.startedAt).toLocaleString()}
           {scoreB != null && <span className={`ml-2 font-semibold ${scoreColor(scoreB)}`}>score {scoreB}</span>}
         </div>
       </div>
+
+      {enginesDiffer && (
+        <p className="text-sm text-yellow-700 dark:text-yellow-400" role="note">
+          These reports used different engines ({a11yEngineLabel(reportA.engine ?? '')} and{' '}
+          {a11yEngineLabel(reportB.engine ?? '')}), so many differences come from the engines rather than the pages.
+        </p>
+      )}
 
       <div className="flex flex-wrap gap-4 text-sm">
         {counts.regression > 0 && (
@@ -151,13 +170,32 @@ export function A11yReportDiffPage() {
                     }`}
                   >
                     <div className="flex items-center justify-between gap-4">
-                      <button
-                        onClick={() => openExternal(d.url)}
-                        className="text-sm font-mono text-primary hover:underline truncate"
-                        title={d.url}
-                      >
-                        {d.url}
-                      </button>
+                      {d.urlB ? (
+                        <div className="min-w-0 text-sm font-mono space-y-0.5">
+                          <button
+                            onClick={() => openExternal(d.url)}
+                            className="block text-primary hover:underline truncate max-w-full"
+                            title={d.url}
+                          >
+                            A: {d.url}
+                          </button>
+                          <button
+                            onClick={() => openExternal(d.urlB)}
+                            className="block text-primary hover:underline truncate max-w-full"
+                            title={d.urlB}
+                          >
+                            B: {d.urlB}
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => openExternal(d.url)}
+                          className="text-sm font-mono text-primary hover:underline truncate"
+                          title={d.url}
+                        >
+                          {d.url}
+                        </button>
+                      )}
                       <div className="flex items-center gap-3 shrink-0 text-xs text-muted-foreground">
                         {(d.scoreA != null || d.scoreB != null) && (
                           <span title="Page score A → B">

@@ -185,6 +185,8 @@ How `check_links` crawls:
 | `list_a11y_reports` | `A11yReportInfo[]`, newest first by the timestamp in the file name. | `listA11yReports` |
 | `get_a11y_report` | Loads one report. | `getA11yReport` |
 | `delete_a11y_report` | Deletes one report file. | `deleteA11yReport` |
+| `run_a11y_single_scan` | Scans one URL (`url`, `engine`, `a11yConfig`, `config`) without a saved audit: validates the URL, then runs an unsaved audit with id `"single-url"` through the same path as `run_a11y_audit`. Saves and resolves with the `A11yReport`, which has `singleUrl` set. Same events and one-job limit. | `runA11ySingleScan` |
+| `list_a11y_single_scans` | `A11ySingleScanInfo[]` for reports with `auditId` `"single-url"`, newest first. | `listA11ySingleScans` |
 | `rerun_a11y_pages` | Re-scans the given `urls`, or every page that has `error` set when no URLs are given. Scans with the report's stored engine, standards, minimum severity and categories (inferred for legacy reports). Merges the new results by URL, recomputes the summary, re-saves the report under the same file, and returns it. Rejects while another accessibility job is active. | `rerunA11yPages` |
 
 ## 4. Event channels (backend to frontend)
@@ -263,7 +265,8 @@ Routes are defined in `src/App.tsx` with `react-router-dom` (`BrowserRouter` is 
 | `/link-checker/history` | `LinkCheckHistoryPage` |
 | `/link-checker/history/:scanId` | `LinkCheckScanPage` |
 | `/accessibility` | `AccessibilityPage` |
-| `/accessibility/audits/:auditId/run` | `A11yRunPage` (live view of the current scan) |
+| `/accessibility/single` | `A11ySingleScanPage` (scan one URL; history and comparison of single URL scans) |
+| `/accessibility/audits/:auditId/run` | `A11yRunPage` (live view of the current scan; `single-url` for single URL scans) |
 | `/accessibility/reports/diff/:idA/:idB` | `A11yReportDiffPage` |
 | `/accessibility/reports/:reportId` | `A11yReportPage` |
 | `*` | `NotFound` (in `App.tsx`) |
@@ -297,7 +300,7 @@ Routes are defined in `src/App.tsx` with `react-router-dom` (`BrowserRouter` is 
 | `LinkCheckScan` | `id`, `url`, `maxDepth`, `sameOriginOnly`, `includeAccessibility`, `startedAt`, `completedAt?`, `results: LinkCheckResult[]` |
 | `LinkCheckResult` | `url`, `sourceUrl`, `status?`, `statusText`, `error?`, `depth`, `a11yIssues[]` |
 
-**Index and DTO types.** These are built on the fly and never stored: `RunFileInfo`, `A11yReportInfo`, `LinkCheckScanInfo`, and `ScrapedSelector`.
+**Index and DTO types.** These are built on the fly and never stored: `RunFileInfo`, `A11yReportInfo`, `A11ySingleScanInfo`, `LinkCheckScanInfo`, and `ScrapedSelector`.
 
 ### Relationships
 

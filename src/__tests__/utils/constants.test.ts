@@ -7,10 +7,19 @@ import {
   A11Y_CATEGORIES,
   A11Y_ENGINES,
   a11yEngineLabel,
+  singleScanUrl,
   toggleA11yCategory,
 } from '@/utils/constants'
 
 describe('constants', () => {
+  it('singleScanUrl prefers the stored URL and falls back to the first page', () => {
+    expect(singleScanUrl({ singleUrl: 'https://a.test/', results: [{ url: 'https://b.test/' }] })).toBe(
+      'https://a.test/',
+    )
+    expect(singleScanUrl({ singleUrl: null, results: [{ url: 'https://b.test/' }] })).toBe('https://b.test/')
+    expect(singleScanUrl({ results: [] })).toBe('')
+  })
+
   it('A11Y_ENGINES lists the three engines with display labels', () => {
     expect(A11Y_ENGINES.map((e) => e.value)).toEqual(['static', 'axe-core', 'equal-access'])
     expect(a11yEngineLabel('static')).toBe('Static HTML')

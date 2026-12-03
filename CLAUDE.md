@@ -8,7 +8,7 @@ Guidance for Claude Code when working in this repository.
 
 1. **Selector audits**: run a Check Template (selector, status, regex, attribute, accessibility or JavaScript checks) against a Target List of URLs.
 2. **Link scans**: a BFS crawl that reports broken links.
-3. **Accessibility audits**: WCAG / Section 508 / EN 301 549 checks, using a static Rust rule engine, or axe-core or IBM Equal Access in headless Chromium.
+3. **Accessibility audits**: WCAG / Section 508 / EN 301 549 checks, using a static Rust rule engine, or axe-core or IBM Equal Access in headless Chromium. Single URL scans check one page without an audit; they are saved as reports with `auditId` `"single-url"` and can be compared with each other.
 
 The detailed docs live in `docs/`. Read the relevant one before making non-trivial changes:
 

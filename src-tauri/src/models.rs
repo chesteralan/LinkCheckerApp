@@ -256,6 +256,32 @@ pub struct A11yReport {
     /// empty = all).
     #[serde(default)]
     pub categories: Option<Vec<String>>,
+    /// The scanned URL, on single-URL scans (`audit_id` is
+    /// [`SINGLE_URL_AUDIT_ID`]); None on audit reports.
+    #[serde(default)]
+    pub single_url: Option<String>,
+}
+
+/// `audit_id` of reports from single-URL scans, which have no saved audit.
+pub const SINGLE_URL_AUDIT_ID: &str = "single-url";
+
+/// A single-URL scan in the scan history (`list_a11y_single_scans`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct A11ySingleScanInfo {
+    pub id: String,
+    pub url: String,
+    pub started_at: String,
+    pub timestamp_ms: i64,
+    pub status: String,
+    pub engine: Option<String>,
+    pub standards: Vec<String>,
+    pub min_severity: Option<String>,
+    pub summary: A11ySummary,
+    /// HTTP status of the page, when it was reached.
+    pub page_status: Option<u16>,
+    /// Why the page could not be scanned, if it could not.
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
