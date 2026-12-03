@@ -17,7 +17,18 @@ const resultKey = (r: PageResult, i: number) => `${i}:${r.url}`
 
 /** CSV export of a run: one row per (page, check), or one row for a page without checks. */
 function runToCsv(run: AuditRun): string {
-  const header = ['URL', 'Page Title', 'Status', 'Status Text', 'Response Time (ms)', 'Error', 'Check Label', 'Check Type', 'Found', 'Count']
+  const header = [
+    'URL',
+    'Page Title',
+    'Status',
+    'Status Text',
+    'Response Time (ms)',
+    'Error',
+    'Check Label',
+    'Check Type',
+    'Found',
+    'Count',
+  ]
   const rows = run.results.flatMap((r) => {
     const base = [r.url, r.pageTitle, r.status, r.statusText, r.responseTimeMs, r.error]
     return r.checks.length > 0
@@ -255,18 +266,18 @@ export function RunDetailPage() {
             )}
           </div>
           <span
-          className={`text-xs px-2 py-0.5 rounded-full ${
-            run.status === 'completed'
-              ? 'bg-success/10 text-success'
-              : run.status === 'cancelled'
-                ? 'bg-warning/10 text-warning'
-                : run.status === 'running'
-                  ? 'bg-primary/10 text-primary'
-                  : 'bg-destructive/10 text-destructive'
-          }`}
-        >
-          {run.status}
-        </span>
+            className={`text-xs px-2 py-0.5 rounded-full ${
+              run.status === 'completed'
+                ? 'bg-success/10 text-success'
+                : run.status === 'cancelled'
+                  ? 'bg-warning/10 text-warning'
+                  : run.status === 'running'
+                    ? 'bg-primary/10 text-primary'
+                    : 'bg-destructive/10 text-destructive'
+            }`}
+          >
+            {run.status}
+          </span>
         </div>
       </div>
 

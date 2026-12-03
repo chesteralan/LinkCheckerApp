@@ -34,7 +34,10 @@ export function A11yCategoryPicker({ value, onChange, legend, legendClassName }:
           const checked = allSelected || value.includes(cat.value)
           const isLastSelected = !allSelected && checked && value.length === 1
           return (
-            <label key={cat.value} className={`flex items-center gap-1.5 text-xs ${isLastSelected ? 'opacity-70' : ''}`}>
+            <label
+              key={cat.value}
+              className={`flex items-center gap-1.5 text-xs ${isLastSelected ? 'opacity-70' : ''}`}
+            >
               <input
                 type="checkbox"
                 checked={checked}

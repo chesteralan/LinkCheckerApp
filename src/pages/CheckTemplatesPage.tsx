@@ -34,7 +34,7 @@ export function CheckTemplatesPage() {
     setEditingRename(null)
   }
 
-  function openRename(template: typeof checkTemplates[number]) {
+  function openRename(template: (typeof checkTemplates)[number]) {
     setEditingRename(template)
     setName(template.name)
     setFolderName(template.folder ?? '')
@@ -187,7 +187,10 @@ export function CheckTemplatesPage() {
           >
             Duplicate Selected
           </button>
-          <button onClick={() => setSelectedIds(new Set())} className="px-3 py-1 text-xs border border-border rounded-md hover:bg-muted transition-colors">
+          <button
+            onClick={() => setSelectedIds(new Set())}
+            className="px-3 py-1 text-xs border border-border rounded-md hover:bg-muted transition-colors"
+          >
             Clear
           </button>
         </div>
@@ -205,7 +208,9 @@ export function CheckTemplatesPage() {
             className="w-full px-3 py-2 border border-border rounded-md text-sm bg-background focus:outline-none focus:ring-2 focus:ring-primary"
           />
           <div>
-            <label htmlFor="ct-folder-input" className="text-sm text-muted-foreground block mb-1">Folder</label>
+            <label htmlFor="ct-folder-input" className="text-sm text-muted-foreground block mb-1">
+              Folder
+            </label>
             <input
               id="ct-folder-input"
               type="text"
@@ -216,7 +221,9 @@ export function CheckTemplatesPage() {
               className="w-full px-3 py-2 border border-border rounded-md text-sm bg-background focus:outline-none focus:ring-2 focus:ring-primary"
             />
             <datalist id="folder-suggestions-ct">
-              {folders.map((f) => <option key={f} value={f} />)}
+              {folders.map((f) => (
+                <option key={f} value={f} />
+              ))}
             </datalist>
           </div>
           <div className="flex gap-2">
@@ -239,11 +246,20 @@ export function CheckTemplatesPage() {
 
       {folders.length > 0 && (
         <div className="flex flex-wrap gap-1">
-          <button onClick={() => changeFolderFilter('')} aria-pressed={!folderFilter} className={`px-2 py-0.5 text-xs rounded-full border transition-colors ${!folderFilter ? 'bg-primary text-primary-foreground border-primary' : 'border-border hover:bg-muted'}`}>
+          <button
+            onClick={() => changeFolderFilter('')}
+            aria-pressed={!folderFilter}
+            className={`px-2 py-0.5 text-xs rounded-full border transition-colors ${!folderFilter ? 'bg-primary text-primary-foreground border-primary' : 'border-border hover:bg-muted'}`}
+          >
             All
           </button>
           {folders.map((f) => (
-            <button key={f} onClick={() => changeFolderFilter(f)} aria-pressed={folderFilter === f} className={`px-2 py-0.5 text-xs rounded-full border transition-colors ${folderFilter === f ? 'bg-primary text-primary-foreground border-primary' : 'border-border hover:bg-muted'}`}>
+            <button
+              key={f}
+              onClick={() => changeFolderFilter(f)}
+              aria-pressed={folderFilter === f}
+              className={`px-2 py-0.5 text-xs rounded-full border transition-colors ${folderFilter === f ? 'bg-primary text-primary-foreground border-primary' : 'border-border hover:bg-muted'}`}
+            >
               {f}
             </button>
           ))}
@@ -286,20 +302,29 @@ export function CheckTemplatesPage() {
                 >
                   {template.name}
                   {template.folder && (
-                    <span className="ml-2 text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">{template.folder}</span>
+                    <span className="ml-2 text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
+                      {template.folder}
+                    </span>
                   )}
                 </button>
                 <p className="text-sm text-muted-foreground">
                   {template.checks.length} check{template.checks.length !== 1 ? 's' : ''}
                   {duplicateTemplates.has(template.id) && (
-                    <span className="ml-2 text-xs text-warning" title={`Duplicate of ${duplicateTemplates.get(template.id)?.length} other template${duplicateTemplates.get(template.id)?.length !== 1 ? 's' : ''}`}>
+                    <span
+                      className="ml-2 text-xs text-warning"
+                      title={`Duplicate of ${duplicateTemplates.get(template.id)?.length} other template${duplicateTemplates.get(template.id)?.length !== 1 ? 's' : ''}`}
+                    >
                       ⚠ Duplicate
                     </span>
                   )}
                 </p>
                 <div className="flex flex-wrap gap-1 mt-1">
                   {template.checks.map((c) => (
-                    <span key={c.id} className="inline-block px-2 py-0.5 bg-muted text-xs rounded-md" title={`${c.checkType}: ${c.selector}`}>
+                    <span
+                      key={c.id}
+                      className="inline-block px-2 py-0.5 bg-muted text-xs rounded-md"
+                      title={`${c.checkType}: ${c.selector}`}
+                    >
                       {c.label}
                     </span>
                   ))}

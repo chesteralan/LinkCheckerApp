@@ -29,7 +29,8 @@ export function RunHistoryPage() {
   }
 
   const retentionDays = retention ? Number(retention.input) : NaN
-  const retentionValid = retention == null || (Number.isInteger(retentionDays) && retentionDays >= 1 && retentionDays <= 36500)
+  const retentionValid =
+    retention == null || (Number.isInteger(retentionDays) && retentionDays >= 1 && retentionDays <= 36500)
 
   function load() {
     setLoading(true)

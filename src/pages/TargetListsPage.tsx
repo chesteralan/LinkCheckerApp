@@ -37,7 +37,10 @@ export function TargetListsPage() {
   }, [targetLists])
 
   // Validate what will actually be saved: scheme-less lines get https:// (as the backend does).
-  const urlLines = urlsText.split('\n').map((u) => normalizeUrl(u)).filter(Boolean)
+  const urlLines = urlsText
+    .split('\n')
+    .map((u) => normalizeUrl(u))
+    .filter(Boolean)
   const invalidUrls = urlLines.filter((u) => !/^https?:\/\/[^\s]+$/i.test(u))
   const urlCounts = urlLines.reduce<Record<string, number>>((acc, u) => {
     acc[u] = (acc[u] || 0) + 1
@@ -140,7 +143,12 @@ export function TargetListsPage() {
         .map((l) => l.trim())
         .filter(Boolean)
         .filter((l) => !l.startsWith(','))
-        .map((l) => l.split(',')[0].trim().replace(/^"(.*)"$/, '$1'))
+        .map((l) =>
+          l
+            .split(',')[0]
+            .trim()
+            .replace(/^"(.*)"$/, '$1'),
+        )
         .filter(Boolean)
       setUrlsText((prev) => {
         const existing = prev.trim() ? prev + '\n' : ''
@@ -229,7 +237,10 @@ export function TargetListsPage() {
           >
             Export URLs
           </button>
-          <button onClick={() => setSelectedIds(new Set())} className="px-3 py-1 text-xs border border-border rounded-md hover:bg-muted transition-colors">
+          <button
+            onClick={() => setSelectedIds(new Set())}
+            className="px-3 py-1 text-xs border border-border rounded-md hover:bg-muted transition-colors"
+          >
             Clear
           </button>
         </div>
@@ -247,7 +258,9 @@ export function TargetListsPage() {
             className="w-full px-3 py-2 border border-border rounded-md text-sm bg-background focus:outline-none focus:ring-2 focus:ring-primary"
           />
           <div>
-            <label htmlFor={`${uid}-folder`} className="text-sm text-muted-foreground block mb-1">Folder</label>
+            <label htmlFor={`${uid}-folder`} className="text-sm text-muted-foreground block mb-1">
+              Folder
+            </label>
             <div className="flex gap-2">
               <input
                 id={`${uid}-folder`}
@@ -259,13 +272,19 @@ export function TargetListsPage() {
                 className="flex-1 px-3 py-2 border border-border rounded-md text-sm bg-background focus:outline-none focus:ring-2 focus:ring-primary"
               />
               {folderName && (
-                <button onClick={() => setFolderName('')} aria-label="Clear folder" className="px-2 text-xs text-muted-foreground hover:text-foreground transition-colors">
+                <button
+                  onClick={() => setFolderName('')}
+                  aria-label="Clear folder"
+                  className="px-2 text-xs text-muted-foreground hover:text-foreground transition-colors"
+                >
                   Clear
                 </button>
               )}
             </div>
             <datalist id="folder-suggestions-tl">
-              {folders.map((f) => <option key={f} value={f} />)}
+              {folders.map((f) => (
+                <option key={f} value={f} />
+              ))}
             </datalist>
           </div>
           <div>
@@ -282,11 +301,7 @@ export function TargetListsPage() {
                 >
                   {showScraper ? 'Hide scraper' : 'Scrape links'}
                 </button>
-                <button
-                  type="button"
-                  onClick={handleImport}
-                  className="text-xs text-primary hover:underline"
-                >
+                <button type="button" onClick={handleImport} className="text-xs text-primary hover:underline">
                   Import file
                 </button>
               </div>
@@ -321,7 +336,8 @@ export function TargetListsPage() {
             />
             {invalidUrls.length > 0 && (
               <p className="text-xs text-destructive mt-1">
-                {invalidUrls.length} invalid URL{invalidUrls.length !== 1 ? 's' : ''} (must be http:// or https:// with no spaces)
+                {invalidUrls.length} invalid URL{invalidUrls.length !== 1 ? 's' : ''} (must be http:// or https:// with
+                no spaces)
               </p>
             )}
             {duplicateUrls.length > 0 && (
@@ -330,7 +346,9 @@ export function TargetListsPage() {
               </p>
             )}
             {urlLines.length > 0 && invalidUrls.length === 0 && (
-              <p className="text-xs text-muted-foreground mt-1">{urlLines.length} URL{urlLines.length !== 1 ? 's' : ''}</p>
+              <p className="text-xs text-muted-foreground mt-1">
+                {urlLines.length} URL{urlLines.length !== 1 ? 's' : ''}
+              </p>
             )}
           </div>
           {error && (
@@ -358,11 +376,20 @@ export function TargetListsPage() {
 
       {folders.length > 0 && (
         <div className="flex flex-wrap gap-1">
-          <button onClick={() => changeFolderFilter('')} aria-pressed={!folderFilter} className={`px-2 py-0.5 text-xs rounded-full border transition-colors ${!folderFilter ? 'bg-primary text-primary-foreground border-primary' : 'border-border hover:bg-muted'}`}>
+          <button
+            onClick={() => changeFolderFilter('')}
+            aria-pressed={!folderFilter}
+            className={`px-2 py-0.5 text-xs rounded-full border transition-colors ${!folderFilter ? 'bg-primary text-primary-foreground border-primary' : 'border-border hover:bg-muted'}`}
+          >
             All
           </button>
           {folders.map((f) => (
-            <button key={f} onClick={() => changeFolderFilter(f)} aria-pressed={folderFilter === f} className={`px-2 py-0.5 text-xs rounded-full border transition-colors ${folderFilter === f ? 'bg-primary text-primary-foreground border-primary' : 'border-border hover:bg-muted'}`}>
+            <button
+              key={f}
+              onClick={() => changeFolderFilter(f)}
+              aria-pressed={folderFilter === f}
+              className={`px-2 py-0.5 text-xs rounded-full border transition-colors ${folderFilter === f ? 'bg-primary text-primary-foreground border-primary' : 'border-border hover:bg-muted'}`}
+            >
               {f}
             </button>
           ))}
@@ -402,13 +429,18 @@ export function TargetListsPage() {
                 <h3 className="font-medium">
                   {list.name}
                   {list.folder && (
-                    <span className="ml-2 text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">{list.folder}</span>
+                    <span className="ml-2 text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
+                      {list.folder}
+                    </span>
                   )}
                 </h3>
                 <p className="text-sm text-muted-foreground">
                   {list.urls.length} URL{list.urls.length !== 1 ? 's' : ''}
                   {duplicateLists.has(list.id) && (
-                    <span className="ml-2 text-xs text-warning" title={`Duplicate of ${duplicateLists.get(list.id)?.length} other list${duplicateLists.get(list.id)?.length !== 1 ? 's' : ''}`}>
+                    <span
+                      className="ml-2 text-xs text-warning"
+                      title={`Duplicate of ${duplicateLists.get(list.id)?.length} other list${duplicateLists.get(list.id)?.length !== 1 ? 's' : ''}`}
+                    >
                       ⚠ Duplicate
                     </span>
                   )}

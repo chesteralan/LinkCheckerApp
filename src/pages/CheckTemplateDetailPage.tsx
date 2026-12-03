@@ -94,7 +94,10 @@ export function CheckTemplateDetailPage() {
   }
 
   async function handleScan() {
-    const urls = scanUrls.split('\n').map((u) => u.trim()).filter(Boolean)
+    const urls = scanUrls
+      .split('\n')
+      .map((u) => u.trim())
+      .filter(Boolean)
     if (urls.length === 0) return
     setScanning(true)
     setScanResults([])
@@ -191,14 +194,18 @@ export function CheckTemplateDetailPage() {
                 className="text-xs border border-border rounded px-2 py-1 bg-background focus:outline-none focus:ring-1 focus:ring-primary"
               >
                 {CHECK_TYPE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
                 ))}
               </select>
             </div>
             <div className="space-y-3">
               <div className="grid grid-cols-[1fr_auto] gap-3 items-start">
                 <div>
-                  <label htmlFor={`${uid}-${check.id}-label`} className="text-xs text-muted-foreground block mb-1">Label</label>
+                  <label htmlFor={`${uid}-${check.id}-label`} className="text-xs text-muted-foreground block mb-1">
+                    Label
+                  </label>
                   <input
                     id={`${uid}-${check.id}-label`}
                     type="text"
@@ -215,26 +222,34 @@ export function CheckTemplateDetailPage() {
                     className="px-2 py-1.5 text-xs border border-border rounded hover:bg-muted disabled:opacity-30 transition-colors"
                     title="Move up"
                     aria-label={`Move check ${index + 1} up`}
-                  ><span aria-hidden="true">↑</span></button>
+                  >
+                    <span aria-hidden="true">↑</span>
+                  </button>
                   <button
                     onClick={() => moveDown(index)}
                     disabled={index === checks.length - 1}
                     className="px-2 py-1.5 text-xs border border-border rounded hover:bg-muted disabled:opacity-30 transition-colors"
                     title="Move down"
                     aria-label={`Move check ${index + 1} down`}
-                  ><span aria-hidden="true">↓</span></button>
+                  >
+                    <span aria-hidden="true">↓</span>
+                  </button>
                   <button
                     onClick={() => removeCheck(index)}
                     className="px-2 py-1.5 text-xs border border-destructive text-destructive rounded hover:bg-destructive/10 transition-colors"
                     title="Remove"
                     aria-label={`Remove check ${index + 1}${check.label ? ` (${check.label})` : ''}`}
-                  ><span aria-hidden="true">✕</span></button>
+                  >
+                    <span aria-hidden="true">✕</span>
+                  </button>
                 </div>
               </div>
 
               {check.checkType === 'selector' && (
                 <div>
-                  <label htmlFor={`${uid}-${check.id}-selector`} className="text-xs text-muted-foreground block mb-1">CSS Selector</label>
+                  <label htmlFor={`${uid}-${check.id}-selector`} className="text-xs text-muted-foreground block mb-1">
+                    CSS Selector
+                  </label>
                   <input
                     id={`${uid}-${check.id}-selector`}
                     type="text"
@@ -248,7 +263,9 @@ export function CheckTemplateDetailPage() {
 
               {check.checkType === 'status' && (
                 <div>
-                  <label htmlFor={`${uid}-${check.id}-status`} className="text-xs text-muted-foreground block mb-1">Expected HTTP Status</label>
+                  <label htmlFor={`${uid}-${check.id}-status`} className="text-xs text-muted-foreground block mb-1">
+                    Expected HTTP Status
+                  </label>
                   <input
                     id={`${uid}-${check.id}-status`}
                     type="number"
@@ -264,7 +281,9 @@ export function CheckTemplateDetailPage() {
 
               {check.checkType === 'regex' && (
                 <div>
-                  <label htmlFor={`${uid}-${check.id}-pattern`} className="text-xs text-muted-foreground block mb-1">Regex Pattern</label>
+                  <label htmlFor={`${uid}-${check.id}-pattern`} className="text-xs text-muted-foreground block mb-1">
+                    Regex Pattern
+                  </label>
                   <input
                     id={`${uid}-${check.id}-pattern`}
                     type="text"
@@ -279,7 +298,9 @@ export function CheckTemplateDetailPage() {
               {check.checkType === 'attribute' && (
                 <div className="grid grid-cols-[1fr_1fr_1fr] gap-3">
                   <div>
-                    <label htmlFor={`${uid}-${check.id}-selector`} className="text-xs text-muted-foreground block mb-1">CSS Selector</label>
+                    <label htmlFor={`${uid}-${check.id}-selector`} className="text-xs text-muted-foreground block mb-1">
+                      CSS Selector
+                    </label>
                     <input
                       id={`${uid}-${check.id}-selector`}
                       type="text"
@@ -290,7 +311,12 @@ export function CheckTemplateDetailPage() {
                     />
                   </div>
                   <div>
-                    <label htmlFor={`${uid}-${check.id}-attr-name`} className="text-xs text-muted-foreground block mb-1">Attribute Name</label>
+                    <label
+                      htmlFor={`${uid}-${check.id}-attr-name`}
+                      className="text-xs text-muted-foreground block mb-1"
+                    >
+                      Attribute Name
+                    </label>
                     <input
                       id={`${uid}-${check.id}-attr-name`}
                       type="text"
@@ -301,7 +327,12 @@ export function CheckTemplateDetailPage() {
                     />
                   </div>
                   <div>
-                    <label htmlFor={`${uid}-${check.id}-attr-value`} className="text-xs text-muted-foreground block mb-1">Expected Value (optional)</label>
+                    <label
+                      htmlFor={`${uid}-${check.id}-attr-value`}
+                      className="text-xs text-muted-foreground block mb-1"
+                    >
+                      Expected Value (optional)
+                    </label>
                     <input
                       id={`${uid}-${check.id}-attr-value`}
                       type="text"
@@ -317,18 +348,25 @@ export function CheckTemplateDetailPage() {
               {check.checkType === 'accessibility' && (
                 <div className="space-y-3 border border-border/60 rounded-md p-3 bg-muted/20">
                   <p className="text-xs text-muted-foreground">
-                    Scans each page for WCAG issues. The check passes when no issues are found at or above the selected severity.
+                    Scans each page for WCAG issues. The check passes when no issues are found at or above the selected
+                    severity.
                   </p>
                   <div>
-                    <label htmlFor={`${uid}-${check.id}-severity`} className="text-xs text-muted-foreground block mb-1">Minimum severity</label>
+                    <label htmlFor={`${uid}-${check.id}-severity`} className="text-xs text-muted-foreground block mb-1">
+                      Minimum severity
+                    </label>
                     <select
                       id={`${uid}-${check.id}-severity`}
                       value={check.a11yConfig?.minSeverity ?? 'minor'}
-                      onChange={(e) => updateA11yConfig(index, { minSeverity: e.target.value as A11yCheckConfig['minSeverity'] })}
+                      onChange={(e) =>
+                        updateA11yConfig(index, { minSeverity: e.target.value as A11yCheckConfig['minSeverity'] })
+                      }
                       className="text-xs border border-border rounded px-2 py-1 bg-background focus:outline-none focus:ring-1 focus:ring-primary"
                     >
                       {A11Y_SEVERITIES.map((s) => (
-                        <option key={s.value} value={s.value}>{s.label}</option>
+                        <option key={s.value} value={s.value}>
+                          {s.label}
+                        </option>
                       ))}
                     </select>
                   </div>
@@ -342,7 +380,11 @@ export function CheckTemplateDetailPage() {
                     <p id={`${uid}-${check.id}-stds`} className="text-xs text-muted-foreground block mb-1">
                       Standards (none selected = all)
                     </p>
-                    <div role="group" aria-labelledby={`${uid}-${check.id}-stds`} className="flex flex-wrap gap-x-4 gap-y-1">
+                    <div
+                      role="group"
+                      aria-labelledby={`${uid}-${check.id}-stds`}
+                      className="flex flex-wrap gap-x-4 gap-y-1"
+                    >
                       {A11Y_STANDARDS.map((std) => {
                         const stds = check.a11yConfig?.standards ?? []
                         return (
@@ -368,7 +410,9 @@ export function CheckTemplateDetailPage() {
 
               {check.checkType === 'javascript' && (
                 <div>
-                  <label htmlFor={`${uid}-${check.id}-js`} className="text-xs text-muted-foreground block mb-1">JS Snippet (must evaluate to true/false)</label>
+                  <label htmlFor={`${uid}-${check.id}-js`} className="text-xs text-muted-foreground block mb-1">
+                    JS Snippet (must evaluate to true/false)
+                  </label>
                   <textarea
                     id={`${uid}-${check.id}-js`}
                     value={check.pattern ?? ''}
@@ -404,7 +448,9 @@ export function CheckTemplateDetailPage() {
       >
         <div className="space-y-4">
           <div>
-            <label htmlFor={`${uid}-scan-urls`} className="text-sm text-muted-foreground block mb-1">Page URLs (one per line)</label>
+            <label htmlFor={`${uid}-scan-urls`} className="text-sm text-muted-foreground block mb-1">
+              Page URLs (one per line)
+            </label>
             <textarea
               id={`${uid}-scan-urls`}
               placeholder="https://example.com&#10;https://example.org"
@@ -429,7 +475,9 @@ export function CheckTemplateDetailPage() {
             </label>
           </div>
           <div>
-            <label htmlFor={`${uid}-scan-custom`} className="text-sm text-muted-foreground block mb-1">Custom selector (optional)</label>
+            <label htmlFor={`${uid}-scan-custom`} className="text-sm text-muted-foreground block mb-1">
+              Custom selector (optional)
+            </label>
             <input
               id={`${uid}-scan-custom`}
               type="text"
@@ -463,7 +511,8 @@ export function CheckTemplateDetailPage() {
                     Found {scanResults.length} selectors
                     {filteredScanResults.length < scanResults.length && (
                       <span className="text-muted-foreground font-normal">
-                        {' '}({scanResults.length - filteredScanResults.length} already in list)
+                        {' '}
+                        ({scanResults.length - filteredScanResults.length} already in list)
                       </span>
                     )}
                   </h4>

@@ -189,7 +189,9 @@ export function QuickAuditPage() {
 
       <div className="grid grid-cols-3 gap-3">
         <div>
-          <label htmlFor={`${uid}-mode`} className="text-sm text-muted-foreground block mb-1">Mode</label>
+          <label htmlFor={`${uid}-mode`} className="text-sm text-muted-foreground block mb-1">
+            Mode
+          </label>
           <select
             id={`${uid}-mode`}
             value={mode}
@@ -202,7 +204,9 @@ export function QuickAuditPage() {
         </div>
         {mode === 'batch' && (
           <div>
-            <label htmlFor={`${uid}-batch`} className="text-sm text-muted-foreground block mb-1">Batch Size</label>
+            <label htmlFor={`${uid}-batch`} className="text-sm text-muted-foreground block mb-1">
+              Batch Size
+            </label>
             <input
               id={`${uid}-batch`}
               type="number"
@@ -215,7 +219,9 @@ export function QuickAuditPage() {
           </div>
         )}
         <div>
-          <label htmlFor={`${uid}-timeout`} className="text-sm text-muted-foreground block mb-1">Timeout (s)</label>
+          <label htmlFor={`${uid}-timeout`} className="text-sm text-muted-foreground block mb-1">
+            Timeout (s)
+          </label>
           <input
             id={`${uid}-timeout`}
             type="number"

@@ -97,8 +97,7 @@ export const updateAudit = (data: {
   pinned?: boolean
   folder?: string | null
   baselineRunId?: string | null
-}) =>
-  invoke<Audit>('update_audit', clearNulls(data, ['folder', 'baselineRunId', 'originOverride', 'urlPostfix']))
+}) => invoke<Audit>('update_audit', clearNulls(data, ['folder', 'baselineRunId', 'originOverride', 'urlPostfix']))
 export const deleteAudit = (id: string) => invoke<void>('delete_audit', { id })
 
 // Link scraping

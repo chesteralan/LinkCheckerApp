@@ -58,12 +58,12 @@ export function RunDiffPage() {
 
       <div className="flex items-center gap-6 text-sm text-muted-foreground border border-border rounded-lg p-4">
         <div>
-          <span className="font-medium text-foreground">Before:</span>{' '}
-          {new Date(runA.startedAt).toLocaleString()} ({runA.results.length} URLs)
+          <span className="font-medium text-foreground">Before:</span> {new Date(runA.startedAt).toLocaleString()} (
+          {runA.results.length} URLs)
         </div>
         <div>
-          <span className="font-medium text-foreground">After:</span>{' '}
-          {new Date(runB.startedAt).toLocaleString()} ({runB.results.length} URLs)
+          <span className="font-medium text-foreground">After:</span> {new Date(runB.startedAt).toLocaleString()} (
+          {runB.results.length} URLs)
         </div>
       </div>
 
@@ -74,12 +74,8 @@ export function RunDiffPage() {
         {diff.improvements.length > 0 && (
           <span className="text-success font-medium">✓ {diff.improvements.length} improvements</span>
         )}
-        {diff.added.length > 0 && (
-          <span className="text-muted-foreground">+{diff.added.length} new URLs</span>
-        )}
-        {diff.removed.length > 0 && (
-          <span className="text-muted-foreground">-{diff.removed.length} removed URLs</span>
-        )}
+        {diff.added.length > 0 && <span className="text-muted-foreground">+{diff.added.length} new URLs</span>}
+        {diff.removed.length > 0 && <span className="text-muted-foreground">-{diff.removed.length} removed URLs</span>}
         {diff.changed.length > 0 && <span className="text-warning font-medium">~{diff.changed.length} changed</span>}
         <span className="text-muted-foreground">{diff.unchanged.length} unchanged</span>
       </div>
@@ -92,18 +88,10 @@ export function RunDiffPage() {
 
       {diff.regressions.length > 0 && (
         <section>
-          <h3 className="text-lg font-semibold text-destructive mb-2">
-            Regressions ({diff.regressions.length})
-          </h3>
+          <h3 className="text-lg font-semibold text-destructive mb-2">Regressions ({diff.regressions.length})</h3>
           <div className="space-y-2">
             {diff.regressions.map((r) => (
-              <DiffCard
-                key={r.key}
-                url={r.url}
-                a={r.from}
-                b={r.to}
-                type="regression"
-              />
+              <DiffCard key={r.key} url={r.url} a={r.from} b={r.to} type="regression" />
             ))}
           </div>
         </section>
@@ -111,18 +99,10 @@ export function RunDiffPage() {
 
       {diff.improvements.length > 0 && (
         <section>
-          <h3 className="text-lg font-semibold text-success mb-2">
-            Improvements ({diff.improvements.length})
-          </h3>
+          <h3 className="text-lg font-semibold text-success mb-2">Improvements ({diff.improvements.length})</h3>
           <div className="space-y-2">
             {diff.improvements.map((r) => (
-              <DiffCard
-                key={r.key}
-                url={r.url}
-                a={r.from}
-                b={r.to}
-                type="improvement"
-              />
+              <DiffCard key={r.key} url={r.url} a={r.from} b={r.to} type="improvement" />
             ))}
           </div>
         </section>
@@ -165,9 +145,7 @@ function UrlListSection({ title, entries }: { title: string; entries: DiffSingle
             >
               {e.url}
             </button>
-            <span className="text-xs text-muted-foreground shrink-0">
-              {pageOutcome(e.result)}
-            </span>
+            <span className="text-xs text-muted-foreground shrink-0">{pageOutcome(e.result)}</span>
           </li>
         ))}
       </ul>

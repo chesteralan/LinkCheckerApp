@@ -153,7 +153,9 @@ export function AuditsPage() {
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label htmlFor={`${formId}-tl`} className="text-sm text-muted-foreground block mb-1">Target List</label>
+              <label htmlFor={`${formId}-tl`} className="text-sm text-muted-foreground block mb-1">
+                Target List
+              </label>
               <select
                 id={`${formId}-tl`}
                 value={targetListId}
@@ -169,7 +171,9 @@ export function AuditsPage() {
               </select>
             </div>
             <div>
-              <label htmlFor={`${formId}-ct`} className="text-sm text-muted-foreground block mb-1">Check Template</label>
+              <label htmlFor={`${formId}-ct`} className="text-sm text-muted-foreground block mb-1">
+                Check Template
+              </label>
               <select
                 id={`${formId}-ct`}
                 value={checkTemplateId}
@@ -188,7 +192,9 @@ export function AuditsPage() {
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label htmlFor={`${formId}-mode`} className="text-sm text-muted-foreground block mb-1">Mode</label>
+              <label htmlFor={`${formId}-mode`} className="text-sm text-muted-foreground block mb-1">
+                Mode
+              </label>
               <select
                 id={`${formId}-mode`}
                 value={mode}
@@ -204,7 +210,9 @@ export function AuditsPage() {
             </div>
             {mode === 'batch' && (
               <div>
-                <label htmlFor={`${formId}-batch`} className="text-sm text-muted-foreground block mb-1">Batch Size</label>
+                <label htmlFor={`${formId}-batch`} className="text-sm text-muted-foreground block mb-1">
+                  Batch Size
+                </label>
                 <input
                   id={`${formId}-batch`}
                   type="number"
@@ -217,7 +225,9 @@ export function AuditsPage() {
               </div>
             )}
             <div>
-              <label htmlFor={`${formId}-timeout`} className="text-sm text-muted-foreground block mb-1">Timeout (seconds)</label>
+              <label htmlFor={`${formId}-timeout`} className="text-sm text-muted-foreground block mb-1">
+                Timeout (seconds)
+              </label>
               <input
                 id={`${formId}-timeout`}
                 type="number"
@@ -231,7 +241,9 @@ export function AuditsPage() {
           </div>
 
           <div>
-            <label htmlFor={`${formId}-folder`} className="text-sm text-muted-foreground block mb-1">Folder</label>
+            <label htmlFor={`${formId}-folder`} className="text-sm text-muted-foreground block mb-1">
+              Folder
+            </label>
             <input
               id={`${formId}-folder`}
               type="text"
@@ -242,7 +254,9 @@ export function AuditsPage() {
               className="w-full px-3 py-2 border border-border rounded-md text-sm bg-background focus:outline-none focus:ring-2 focus:ring-primary"
             />
             <datalist id="folder-suggestions-a">
-              {folders.map((f) => <option key={f} value={f} />)}
+              {folders.map((f) => (
+                <option key={f} value={f} />
+              ))}
             </datalist>
           </div>
 
@@ -279,7 +293,10 @@ export function AuditsPage() {
           >
             Delete Selected
           </button>
-          <button onClick={() => setSelectedIds(new Set())} className="px-3 py-1 text-xs border border-border rounded-md hover:bg-muted transition-colors">
+          <button
+            onClick={() => setSelectedIds(new Set())}
+            className="px-3 py-1 text-xs border border-border rounded-md hover:bg-muted transition-colors"
+          >
             Clear
           </button>
         </div>
@@ -287,11 +304,20 @@ export function AuditsPage() {
 
       {folders.length > 0 && (
         <div className="flex flex-wrap gap-1">
-          <button onClick={() => changeFolderFilter('')} aria-pressed={!folderFilter} className={`px-2 py-0.5 text-xs rounded-full border transition-colors ${!folderFilter ? 'bg-primary text-primary-foreground border-primary' : 'border-border hover:bg-muted'}`}>
+          <button
+            onClick={() => changeFolderFilter('')}
+            aria-pressed={!folderFilter}
+            className={`px-2 py-0.5 text-xs rounded-full border transition-colors ${!folderFilter ? 'bg-primary text-primary-foreground border-primary' : 'border-border hover:bg-muted'}`}
+          >
             All
           </button>
           {folders.map((f) => (
-            <button key={f} onClick={() => changeFolderFilter(f)} aria-pressed={folderFilter === f} className={`px-2 py-0.5 text-xs rounded-full border transition-colors ${folderFilter === f ? 'bg-primary text-primary-foreground border-primary' : 'border-border hover:bg-muted'}`}>
+            <button
+              key={f}
+              onClick={() => changeFolderFilter(f)}
+              aria-pressed={folderFilter === f}
+              className={`px-2 py-0.5 text-xs rounded-full border transition-colors ${folderFilter === f ? 'bg-primary text-primary-foreground border-primary' : 'border-border hover:bg-muted'}`}
+            >
               {f}
             </button>
           ))}
@@ -303,7 +329,10 @@ export function AuditsPage() {
           const tl = targetLists.find((t) => t.id === audit.targetListId)
           const ct = checkTemplates.find((c) => c.id === audit.checkTemplateId)
           return (
-            <div key={audit.id} className="border border-border rounded-lg p-4 hover:border-primary focus-within:border-primary transition-colors relative">
+            <div
+              key={audit.id}
+              className="border border-border rounded-lg p-4 hover:border-primary focus-within:border-primary transition-colors relative"
+            >
               <div className="flex items-start gap-3">
                 <input
                   type="checkbox"
@@ -327,7 +356,11 @@ export function AuditsPage() {
                       >
                         {audit.name}
                       </Link>
-                      {audit.folder && <span className="ml-2 text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">{audit.folder}</span>}
+                      {audit.folder && (
+                        <span className="ml-2 text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
+                          {audit.folder}
+                        </span>
+                      )}
                     </h3>
                     <button
                       onClick={() => togglePin(audit.id, audit.pinned)}
