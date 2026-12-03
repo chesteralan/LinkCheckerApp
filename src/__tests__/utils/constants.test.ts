@@ -1,7 +1,24 @@
 import { describe, it, expect } from 'vitest'
-import { DEFAULTS, MODE_LABELS, NAV_ITEMS, HOTKEY_NAV, A11Y_CATEGORIES, toggleA11yCategory } from '@/utils/constants'
+import {
+  DEFAULTS,
+  MODE_LABELS,
+  NAV_ITEMS,
+  HOTKEY_NAV,
+  A11Y_CATEGORIES,
+  A11Y_ENGINES,
+  a11yEngineLabel,
+  toggleA11yCategory,
+} from '@/utils/constants'
 
 describe('constants', () => {
+  it('A11Y_ENGINES lists the three engines with display labels', () => {
+    expect(A11Y_ENGINES.map((e) => e.value)).toEqual(['static', 'axe-core', 'equal-access'])
+    expect(a11yEngineLabel('static')).toBe('Static HTML')
+    expect(a11yEngineLabel('axe-core')).toBe('axe-core')
+    expect(a11yEngineLabel('equal-access')).toBe('IBM Equal Access')
+    expect(a11yEngineLabel('future-engine')).toBe('future-engine')
+  })
+
   it('DEFAULTS has expected shape', () => {
     expect(DEFAULTS.batchSize).toBeGreaterThan(0)
     expect(DEFAULTS.timeoutSecs).toBeGreaterThan(0)

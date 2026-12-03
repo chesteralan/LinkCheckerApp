@@ -49,6 +49,18 @@ export const A11Y_STANDARDS: { value: string; label: string }[] = [
   { value: 'bestpractice', label: 'Best practices' },
 ]
 
+/** Accessibility audit engines (backend `A11yAudit.engine`). */
+export const A11Y_ENGINES: { value: string; label: string; description: string }[] = [
+  { value: 'static', label: 'Static HTML', description: 'fast' },
+  { value: 'axe-core', label: 'axe-core', description: 'headless browser' },
+  { value: 'equal-access', label: 'IBM Equal Access', description: 'headless browser' },
+]
+
+/** Display name for an engine id; unknown ids are shown as-is. */
+export function a11yEngineLabel(engine: string): string {
+  return A11Y_ENGINES.find((e) => e.value === engine)?.label ?? engine
+}
+
 /** Minimum severity options for accessibility checks. */
 export const A11Y_SEVERITIES = [
   { value: 'minor', label: 'All issues' },

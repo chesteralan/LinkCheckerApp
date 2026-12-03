@@ -22,8 +22,58 @@ const AXE_SOURCE: &str = include_str!("../assets/axe.min.js");
 /// Custom rules for checks IBM Equal Access reports that axe misses (SVG
 /// names, ARIA ID references).
 const AXE_EXTRA_RULES: &str = include_str!("../assets/axe-extra-rules.js");
+/// IBM Equal Access engine (`accessibility-checker-engine` 4.0.35, Apache-2.0).
+const ACE_SOURCE: &str = include_str!("../assets/ace.js");
+/// Defines `__linkCheckerAce(policies)`, which runs ace.js and returns its
+/// non-passing results as JSON.
+const ACE_RUNNER: &str = include_str!("../assets/equal-access-run.js");
 const MAX_NODES_PER_VIOLATION: usize = 25;
 const MAX_TOTAL_ISSUES: usize = 1000;
+
+/// The rule engines that run inside a headless browser.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BrowserEngine {
+    /// Deque axe-core (`"axe-core"`).
+    Axe,
+    /// IBM Equal Access accessibility-checker-engine (`"equal-access"`).
+    EqualAccess,
+}
+
+impl BrowserEngine {
+    /// The browser engine for an audit's `engine` id, or `None` for the
+    /// static engine (and any unknown id, which also runs as static).
+    pub fn from_id(id: &str) -> Option<Self> {
+        match id {
+            "axe-core" => Some(Self::Axe),
+            "equal-access" => Some(Self::EqualAccess),
+            _ => None,
+        }
+    }
+}
+
+/// One non-passing result from `__linkCheckerAce`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AceResult {
+    rule_id: String,
+    /// "VIOLATION" | "RECOMMENDATION"
+    level: String,
+    /// "FAIL" | "POTENTIAL" | "MANUAL"
+    #[serde(default)]
+    outcome: String,
+    /// IBM toolkit priority, "1" (fix first) to "3"; empty when unknown.
+    #[serde(default)]
+    toolkit_level: String,
+    #[serde(default)]
+    wcag: Vec<String>,
+    #[serde(default)]
+    message: String,
+    #[serde(default)]
+    snippet: String,
+    #[serde(default)]
+    xpath: String,
+    help_url: Option<String>,
+}
 
 #[derive(Debug, Deserialize)]
 struct AxeViolation {
@@ -261,6 +311,150 @@ fn parse_violations(json: &str) -> Result<Vec<AxeViolation>, String> {
     serde_json::from_str(json).map_err(|e| format!("parse axe results: {}", e))
 }
 
+// ─── IBM Equal Access ───
+
+/// Map selected standards to Equal Access policy ids. `IBM_Accessibility`
+/// covers WCAG 2.2 AA plus the extra Section 508 and EN 301 549 requirements
+/// and IBM's recommendations, so it stands in for those and for an empty
+/// selection.
+fn ace_policies_for_standards(standards: &[String]) -> Vec<String> {
+    let mut policies: Vec<String> = Vec::new();
+    for s in standards {
+        let policy = match s.as_str() {
+            "wcag20" => "WCAG_2_0",
+            "wcag21" => "WCAG_2_1",
+            "wcag22" => "WCAG_2_2",
+            "section508" | "en301549" | "bestpractice" => "IBM_Accessibility",
+            _ => continue,
+        };
+        if !policies.iter().any(|p| p == policy) {
+            policies.push(policy.into());
+        }
+    }
+    if policies.is_empty() {
+        policies.push("IBM_Accessibility".into());
+    }
+    policies
+}
+
+/// Equal Access has no impact scale, so severity comes from the result type:
+/// a definite violation is critical when IBM ranks its rule toolkit level 1
+/// (fix first) and serious otherwise; a potential violation (needs manual
+/// review) is moderate; a recommendation is minor.
+fn ace_severity(r: &AceResult) -> &'static str {
+    match (r.level.as_str(), r.outcome.as_str()) {
+        ("VIOLATION", "FAIL") if r.toolkit_level == "1" => "critical",
+        ("VIOLATION", "FAIL") => "serious",
+        ("VIOLATION", _) => "moderate",
+        _ => "minor",
+    }
+}
+
+/// Convert Equal Access results to issues with the same caps as axe: at most
+/// `MAX_NODES_PER_VIOLATION` elements per rule and `MAX_TOTAL_ISSUES` per page.
+fn ace_results_to_issues(results: &[AceResult]) -> (Vec<A11yIssue>, bool) {
+    let mut issues = Vec::new();
+    let mut truncated = false;
+    let mut per_rule: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    for r in results {
+        let count = per_rule.entry(r.rule_id.as_str()).or_insert(0);
+        if *count >= MAX_NODES_PER_VIOLATION {
+            truncated = true;
+            continue;
+        }
+        if issues.len() >= MAX_TOTAL_ISSUES {
+            truncated = true;
+            break;
+        }
+        *count += 1;
+        let mut standards = Vec::new();
+        if r.level == "RECOMMENDATION" {
+            standards.push("best-practice".to_string());
+        }
+        if r.outcome == "POTENTIAL" || r.outcome == "MANUAL" {
+            standards.push("needs-review".to_string());
+        }
+        issues.push(A11yIssue {
+            issue_type: r.rule_id.clone(),
+            element: if r.snippet.is_empty() {
+                "document".into()
+            } else {
+                element_name_from_html(&r.snippet)
+            },
+            selector: if r.xpath.is_empty() {
+                "document".into()
+            } else {
+                r.xpath.clone()
+            },
+            message: if r.message.is_empty() {
+                r.rule_id.clone()
+            } else {
+                r.message.clone()
+            },
+            severity: ace_severity(r).into(),
+            wcag: r.wcag.first().cloned().unwrap_or_default(),
+            standards,
+            help_url: r.help_url.clone().filter(|u| !u.is_empty()),
+        });
+    }
+    (issues, truncated)
+}
+
+fn parse_ace_results(json: &str) -> Result<Vec<AceResult>, String> {
+    serde_json::from_str(json).map_err(|e| format!("parse Equal Access results: {}", e))
+}
+
+/// Inject the selected engine into the loaded page and run it. Returns the
+/// mapped issues (before the severity filter) and whether they were capped.
+async fn run_engine(
+    page: &Page,
+    engine: BrowserEngine,
+    config: &A11yCheckConfig,
+) -> Result<(Vec<A11yIssue>, bool), String> {
+    match engine {
+        BrowserEngine::Axe => {
+            page.evaluate(AXE_SOURCE)
+                .await
+                .map_err(|e| format!("inject axe: {}", e))?;
+            page.evaluate(AXE_EXTRA_RULES)
+                .await
+                .map_err(|e| format!("inject axe rules: {}", e))?;
+
+            let tags = axe_tags_for_standards(&config.standards);
+            let tags_json = serde_json::to_string(&tags).unwrap_or_else(|_| "[]".into());
+            let run_expr = format!(
+                "axe.run({{ runOnly: {{ type: 'tag', values: {} }}, resultTypes: ['violations'] }}).then(r => JSON.stringify(r.violations))",
+                tags_json
+            );
+            let json: String = page
+                .evaluate(run_expr)
+                .await
+                .map_err(|e| format!("axe.run: {}", e))?
+                .into_value()
+                .map_err(|e| format!("parse result: {}", e))?;
+            Ok(violations_to_issues(&parse_violations(&json)?))
+        }
+        BrowserEngine::EqualAccess => {
+            page.evaluate(ACE_SOURCE)
+                .await
+                .map_err(|e| format!("inject Equal Access: {}", e))?;
+            page.evaluate(ACE_RUNNER)
+                .await
+                .map_err(|e| format!("inject Equal Access runner: {}", e))?;
+
+            let policies = ace_policies_for_standards(&config.standards);
+            let policies_json = serde_json::to_string(&policies).unwrap_or_else(|_| "[]".into());
+            let json: String = page
+                .evaluate(format!("__linkCheckerAce({})", policies_json))
+                .await
+                .map_err(|e| format!("Equal Access check: {}", e))?
+                .into_value()
+                .map_err(|e| format!("parse result: {}", e))?;
+            Ok(ace_results_to_issues(&parse_ace_results(&json)?))
+        }
+    }
+}
+
 // ─── Browser session ───
 
 /// Removes the temporary Chrome profile directory when dropped, including when
@@ -273,14 +467,14 @@ impl Drop for TempDirGuard {
     }
 }
 
-struct AxeSession {
+struct BrowserSession {
     browser: Browser,
     handler: tokio::task::JoinHandle<()>,
     // Declared last so it is dropped after the browser.
     _profile: TempDirGuard,
 }
 
-impl AxeSession {
+impl BrowserSession {
     async fn launch(profile_tag: &str) -> Result<Self, String> {
         let exe = find_browser_executable().ok_or_else(|| {
             "No Chromium-based browser found. Install Chrome/Chromium or set A11Y_CHROME_PATH."
@@ -343,6 +537,7 @@ fn errored_page(url: &str, start: Instant, error: String) -> A11yPageResult {
 async fn scan_one(
     browser: &Browser,
     url: &str,
+    engine: BrowserEngine,
     a11y_config: &A11yCheckConfig,
     audit_config: &AuditConfig,
     token: &CancelToken,
@@ -374,7 +569,7 @@ async fn scan_one(
         _ = token.cancelled() => None,
         r = tokio::time::timeout(
             timeout,
-            scan_page(&page, url, a11y_config, audit_config, start),
+            scan_page(&page, url, engine, a11y_config, audit_config, start),
         ) => Some(match r {
             Ok(Ok(result)) => result,
             Ok(Err(e)) => errored_page(url, start, e),
@@ -472,6 +667,7 @@ async fn main_document_status(
 async fn scan_page(
     page: &Page,
     url: &str,
+    engine: BrowserEngine,
     config: &A11yCheckConfig,
     audit_config: &AuditConfig,
     start: Instant,
@@ -510,31 +706,7 @@ async fn scan_page(
         });
     }
 
-    // Inject axe-core and run it
-    page.evaluate(AXE_SOURCE)
-        .await
-        .map_err(|e| format!("inject axe: {}", e))?;
-    page.evaluate(AXE_EXTRA_RULES)
-        .await
-        .map_err(|e| format!("inject axe rules: {}", e))?;
-
-    let tags = axe_tags_for_standards(&config.standards);
-    let tags_json = serde_json::to_string(&tags).unwrap_or_else(|_| "[]".into());
-    let run_expr = format!(
-        "axe.run({{ runOnly: {{ type: 'tag', values: {} }}, resultTypes: ['violations'] }}).then(r => JSON.stringify(r.violations))",
-        tags_json
-    );
-
-    let violations_json: String = page
-        .evaluate(run_expr)
-        .await
-        .map_err(|e| format!("axe.run: {}", e))?
-        .into_value()
-        .map_err(|e| format!("parse result: {}", e))?;
-
-    let violations = parse_violations(&violations_json)?;
-
-    let (mut issues, truncated) = violations_to_issues(&violations);
+    let (mut issues, truncated) = run_engine(page, engine, config).await?;
     issues.retain(|i| severity_rank(&i.severity) >= severity_rank(&config.min_severity));
 
     let title: Option<String> = page
@@ -556,16 +728,17 @@ async fn scan_page(
     })
 }
 
-/// Re-scan a subset of URLs with the axe engine (used by report re-run).
+/// Re-scan a subset of URLs with a browser engine (used by report re-run).
 /// URLs are expected to be final URLs as stored on report results.
-pub async fn scan_urls_axe(
+pub async fn scan_urls_browser(
     app: &AppHandle,
     audit: &A11yAudit,
+    engine: BrowserEngine,
     report_id: &str,
     urls: Vec<String>,
     token: Arc<CancelToken>,
 ) -> Result<Vec<A11yPageResult>, String> {
-    let session = AxeSession::launch(&format!("rerun-{}", uuid::Uuid::new_v4())).await?;
+    let session = BrowserSession::launch(&format!("rerun-{}", uuid::Uuid::new_v4())).await?;
 
     let total = urls.len();
     let mut out = Vec::with_capacity(total);
@@ -573,6 +746,7 @@ pub async fn scan_urls_axe(
         let Some(page_result) = scan_one(
             &session.browser,
             &url,
+            engine,
             &audit.a11y_config,
             &audit.config,
             &token,
@@ -590,17 +764,19 @@ pub async fn scan_urls_axe(
     Ok(out)
 }
 
-/// Run a full axe-core audit. Returns `Err` only when the browser cannot be
-/// started; per-page failures become errored results.
-pub async fn run_axe_audit(
+/// Run a full audit with a browser engine (axe-core or IBM Equal Access).
+/// Returns `Err` only when the browser cannot be started; per-page failures
+/// become errored results.
+pub async fn run_browser_audit(
     app: &AppHandle,
     audit: &A11yAudit,
+    engine: BrowserEngine,
     target_list: &TargetList,
     report_id: &str,
     token: Arc<CancelToken>,
 ) -> Result<A11yReport, String> {
     let started_at = chrono::Utc::now().to_rfc3339();
-    let session = AxeSession::launch(report_id).await?;
+    let session = BrowserSession::launch(report_id).await?;
 
     let urls = target_urls(audit, target_list);
     let total = urls.len();
@@ -610,6 +786,7 @@ pub async fn run_axe_audit(
         let Some(page_result) = scan_one(
             &session.browser,
             &url,
+            engine,
             &audit.a11y_config,
             &audit.config,
             &token,
@@ -745,34 +922,174 @@ mod tests {
         assert_eq!(reason_phrase(200, "OK"), "OK");
     }
 
+    fn ace(rule: &str, level: &str, outcome: &str, toolkit: &str) -> AceResult {
+        AceResult {
+            rule_id: rule.into(),
+            level: level.into(),
+            outcome: outcome.into(),
+            toolkit_level: toolkit.into(),
+            wcag: vec!["1.1.1".into(), "4.1.2".into()],
+            message: "msg".into(),
+            snippet: "<img src=\"a.png\">".into(),
+            xpath: "/html[1]/body[1]/img[1]".into(),
+            help_url: Some("https://able.ibm.com/rules/x.html".into()),
+        }
+    }
+
+    #[test]
+    fn engine_ids() {
+        assert_eq!(BrowserEngine::from_id("axe-core"), Some(BrowserEngine::Axe));
+        assert_eq!(
+            BrowserEngine::from_id("equal-access"),
+            Some(BrowserEngine::EqualAccess)
+        );
+        assert_eq!(BrowserEngine::from_id("static"), None);
+        assert_eq!(BrowserEngine::from_id(""), None);
+    }
+
+    #[test]
+    fn ace_policies_mapping() {
+        assert_eq!(ace_policies_for_standards(&[]), vec!["IBM_Accessibility"]);
+        assert_eq!(
+            ace_policies_for_standards(&["wcag21".into(), "wcag22".into()]),
+            vec!["WCAG_2_1", "WCAG_2_2"]
+        );
+        // 508, EN 301 549 and best practices all map to the one IBM policy
+        assert_eq!(
+            ace_policies_for_standards(&[
+                "section508".into(),
+                "en301549".into(),
+                "bestpractice".into()
+            ]),
+            vec!["IBM_Accessibility"]
+        );
+        assert_eq!(
+            ace_policies_for_standards(&["unknown".into()]),
+            vec!["IBM_Accessibility"]
+        );
+    }
+
+    #[test]
+    fn ace_severity_mapping() {
+        assert_eq!(
+            ace_severity(&ace("r", "VIOLATION", "FAIL", "1")),
+            "critical"
+        );
+        assert_eq!(ace_severity(&ace("r", "VIOLATION", "FAIL", "2")), "serious");
+        assert_eq!(ace_severity(&ace("r", "VIOLATION", "FAIL", "")), "serious");
+        assert_eq!(
+            ace_severity(&ace("r", "VIOLATION", "POTENTIAL", "1")),
+            "moderate"
+        );
+        assert_eq!(
+            ace_severity(&ace("r", "VIOLATION", "MANUAL", "1")),
+            "moderate"
+        );
+        assert_eq!(
+            ace_severity(&ace("r", "RECOMMENDATION", "FAIL", "1")),
+            "minor"
+        );
+    }
+
+    #[test]
+    fn ace_results_map_to_issues() {
+        let (issues, truncated) = ace_results_to_issues(&[
+            ace("img_alt_valid", "VIOLATION", "FAIL", "1"),
+            ace("element_tabbable_visible", "VIOLATION", "POTENTIAL", "1"),
+            ace("aria_content_in_landmark", "RECOMMENDATION", "FAIL", "3"),
+        ]);
+        assert!(!truncated);
+        assert_eq!(issues.len(), 3);
+        assert_eq!(issues[0].issue_type, "img_alt_valid");
+        assert_eq!(issues[0].element, "img");
+        assert_eq!(issues[0].selector, "/html[1]/body[1]/img[1]");
+        assert_eq!(issues[0].wcag, "1.1.1");
+        assert!(issues[0].standards.is_empty());
+        assert_eq!(issues[1].standards, vec!["needs-review"]);
+        assert_eq!(issues[2].standards, vec!["best-practice"]);
+
+        let mut doc = ace("html_lang_exists", "VIOLATION", "FAIL", "1");
+        doc.snippet.clear();
+        doc.xpath.clear();
+        doc.wcag.clear();
+        let (issues, _) = ace_results_to_issues(&[doc]);
+        assert_eq!(issues[0].element, "document");
+        assert_eq!(issues[0].selector, "document");
+        assert_eq!(issues[0].wcag, "");
+    }
+
+    #[test]
+    fn ace_results_cap_and_truncation_flag() {
+        let many: Vec<AceResult> = (0..MAX_NODES_PER_VIOLATION + 5)
+            .map(|_| ace("a", "VIOLATION", "FAIL", "1"))
+            .chain(std::iter::once(ace("b", "VIOLATION", "FAIL", "1")))
+            .collect();
+        let (issues, truncated) = ace_results_to_issues(&many);
+        // per-rule cap drops the extra "a" results but keeps "b"
+        assert_eq!(issues.len(), MAX_NODES_PER_VIOLATION + 1);
+        assert_eq!(issues.last().unwrap().issue_type, "b");
+        assert!(truncated);
+
+        let many: Vec<AceResult> = (0..MAX_TOTAL_ISSUES + 10)
+            .map(|i| ace(&format!("r{}", i), "VIOLATION", "FAIL", "1"))
+            .collect();
+        let (issues, truncated) = ace_results_to_issues(&many);
+        assert_eq!(issues.len(), MAX_TOTAL_ISSUES);
+        assert!(truncated);
+    }
+
+    #[test]
+    fn parse_ace_results_rejects_garbage() {
+        assert!(parse_ace_results("[]").unwrap().is_empty());
+        assert!(parse_ace_results("not json").is_err());
+        assert!(parse_ace_results("{\"oops\":1}").is_err());
+        let one = parse_ace_results(
+            r#"[{"ruleId":"r","level":"VIOLATION","outcome":"FAIL","toolkitLevel":"1",
+                "wcag":["1.1.1"],"message":"m","snippet":"<img>","xpath":"/html[1]","helpUrl":null}]"#,
+        )
+        .unwrap();
+        assert_eq!(one[0].rule_id, "r");
+        assert!(one[0].help_url.is_none());
+    }
+
+    /// Scans a real page with each browser engine. Needs a local
+    /// Chromium-family browser and network access; set `A11Y_TEST_URL` to
+    /// scan a different page.
     #[tokio::test]
     #[ignore]
     async fn smoke_axe_scan_real_page() {
-        let session = AxeSession::launch("test").await.expect("launch browser");
+        let session = BrowserSession::launch("test")
+            .await
+            .expect("launch browser");
         let url = std::env::var("A11Y_TEST_URL").unwrap_or_else(|_| "https://example.com".into());
         let token = CancelToken::new();
-        let result = scan_one(
-            &session.browser,
-            &url,
-            &A11yCheckConfig::default(),
-            &AuditConfig::default(),
-            &token,
-        )
-        .await
-        .expect("not cancelled");
-        eprintln!(
-            "status={:?} title={:?} issues={}",
-            result.status,
-            result.page_title,
-            result.issues.len()
-        );
-        for i in result.issues.iter().take(10) {
+        for engine in [BrowserEngine::Axe, BrowserEngine::EqualAccess] {
+            let result = scan_one(
+                &session.browser,
+                &url,
+                engine,
+                &A11yCheckConfig::default(),
+                &AuditConfig::default(),
+                &token,
+            )
+            .await
+            .expect("not cancelled");
             eprintln!(
-                "  [{}] {} {} — {}",
-                i.severity, i.wcag, i.issue_type, i.message
+                "{:?}: status={:?} title={:?} issues={} error={:?}",
+                engine,
+                result.status,
+                result.page_title,
+                result.issues.len(),
+                result.error
             );
+            for i in result.issues.iter().take(10) {
+                eprintln!(
+                    "  [{}] {} {} {} — {}",
+                    i.severity, i.wcag, i.issue_type, i.selector, i.message
+                );
+            }
+            assert!(result.error.is_none(), "{:?} errored", engine);
         }
-        assert!(result.error.is_none());
         session.shutdown().await;
     }
 }

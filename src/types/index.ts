@@ -173,7 +173,7 @@ export interface A11yReport {
   results: A11yPageResult[]
   summary: A11ySummary
   standards?: string[]
-  /** Engine used for the scan ('static' | 'axe-core'); null on legacy reports. */
+  /** Engine used for the scan ('static' | 'axe-core' | 'equal-access'); null on legacy reports. */
   engine?: string | null
   minSeverity?: string | null
   categories?: string[] | null

@@ -17,6 +17,7 @@ import { Modal } from '@/components/Modal'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { reportScore, scoreColor } from '@/utils/a11yScore'
 import { standardsLabel } from '@/utils/a11yStandards'
+import { a11yEngineLabel } from '@/utils/constants'
 import { a11yReportToHtml } from '@/lib/a11yReportHtml'
 import { toCsv, type CsvCell } from '@/utils/csv'
 import type { A11yReport, A11yIssue, A11yReportInfo, A11yProgressEvent } from '@/types'
@@ -335,7 +336,7 @@ export function A11yReportPage() {
             className="text-xs bg-muted px-2 py-0.5 rounded"
             title="Engine this report was scanned with; re-runs use the same engine and rules"
           >
-            {report.engine === 'axe-core' ? 'axe-core' : 'Static HTML'}
+            {a11yEngineLabel(report.engine)}
             {report.minSeverity && report.minSeverity !== 'minor' ? ` · ${report.minSeverity}+` : ''}
           </span>
         )}

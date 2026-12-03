@@ -1,6 +1,7 @@
 import type { A11yReport, A11yIssue } from '@/types'
 import { reportScore } from '@/utils/a11yScore'
 import { standardsLabel } from '@/utils/a11yStandards'
+import { a11yEngineLabel } from '@/utils/constants'
 
 function esc(v: unknown): string {
   return String(v ?? '')
@@ -68,8 +69,7 @@ export function a11yReportToHtml(report: A11yReport, auditName: string): string 
       : '#6b7280'
   const s = report.summary
   // `engine` is stored on reports created after re-runs began using the report's own settings.
-  const engine = report.engine
-  const engineLabel = engine === 'static' ? 'static HTML' : (engine ?? '')
+  const engineLabel = report.engine ? a11yEngineLabel(report.engine) : ''
 
   const typeCounts = new Map<string, number>()
   for (const r of report.results) {

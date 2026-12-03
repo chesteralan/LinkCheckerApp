@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom'
 import './index.css'
 import { StoreProvider } from './hooks/StoreProvider'
 import { RunProvider } from './hooks/RunContext'
+import { A11yRunProvider } from './hooks/A11yRunProvider'
 import { ThemeProvider } from './hooks/ThemeContext'
 import App from './App.tsx'
 
@@ -12,9 +13,11 @@ createRoot(document.getElementById('root')!).render(
     <BrowserRouter>
       <ThemeProvider>
         <RunProvider>
-          <StoreProvider>
-            <App />
-          </StoreProvider>
+          <A11yRunProvider>
+            <StoreProvider>
+              <App />
+            </StoreProvider>
+          </A11yRunProvider>
         </RunProvider>
       </ThemeProvider>
     </BrowserRouter>

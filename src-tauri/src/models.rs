@@ -245,8 +245,8 @@ pub struct A11yReport {
     pub summary: A11ySummary,
     #[serde(default)]
     pub standards: Vec<String>,
-    /// Engine used for this report ("static" | "axe-core"). None on reports
-    /// written before this field existed.
+    /// Engine used for this report ("static" | "axe-core" | "equal-access").
+    /// None on reports written before this field existed.
     #[serde(default)]
     pub engine: Option<String>,
     /// Minimum severity the report was scanned with (None on legacy reports).

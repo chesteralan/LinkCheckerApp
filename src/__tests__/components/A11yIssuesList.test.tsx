@@ -85,4 +85,9 @@ describe('a11yReportToHtml', () => {
     expect(html).toContain('truncated')
     expect(html).toContain('Engine: axe-core')
   })
+
+  it('labels Equal Access reports by name', () => {
+    const html = a11yReportToHtml({ ...report([issue()]), engine: 'equal-access' }, 'Audit')
+    expect(html).toContain('Engine: IBM Equal Access')
+  })
 })
