@@ -8,7 +8,7 @@ Guidance for Claude Code when working in this repository.
 
 1. **Selector audits**: run a Check Template (selector, status, regex, attribute, accessibility or JavaScript checks) against a Target List of URLs.
 2. **Link scans**: a BFS crawl that reports broken links.
-3. **Accessibility audits**: WCAG / Section 508 / EN 301 549 checks, using either a static Rust rule engine or axe-core in headless Chromium.
+3. **Accessibility audits**: WCAG / Section 508 / EN 301 549 checks, using a static Rust rule engine, or axe-core or IBM Equal Access in headless Chromium.
 
 The detailed docs live in `docs/`. Read the relevant one before making non-trivial changes:
 
@@ -64,16 +64,16 @@ React (src/)  ──invoke()──▶  #[tauri::command] (src-tauri/src/commands
 - `models.rs`: all serde types that cross IPC or are written to disk.
 - `storage.rs`: atomic JSON persistence. `data.json` holds config; there is one file per run, report and scan under `history/`, `a11y-history/` and `link-checks/`.
 - `checker.rs`: the selector-audit engine (`reqwest` + `scraper`; `boa_engine` runs JS checks). Also holds the per-run `CancelRegistry`.
-- `a11y.rs`: the static rule engine. `a11y_runner.rs` orchestrates it and allows one a11y job at a time. `a11y_browser.rs` runs axe-core through `chromiumoxide`.
+- `a11y.rs`: the static rule engine. `a11y_runner.rs` orchestrates it and allows one a11y job at a time. `a11y_browser.rs` runs axe-core or IBM Equal Access (`BrowserEngine`) through `chromiumoxide`.
 - `commands/`: `target_lists`, `check_templates`, `audits`, `runs` (also contains the link crawler `check_links`), `a11y`, `files` (native dialogs), and `mod.rs` (`lock_data`, `mutate_data`).
-- `assets/axe.min.js` and `assets/axe-extra-rules.js` are embedded with `include_str!`.
+- `assets/axe.min.js`, `assets/axe-extra-rules.js`, `assets/ace.js` (IBM Equal Access) and `assets/equal-access-run.js` are embedded with `include_str!`.
 
 **Frontend (`src/`)**
 - `lib/tauri.ts`: typed `invoke` wrappers. Components never call `invoke` directly.
 - `types/index.ts`: TS mirrors of the Rust models.
-- `hooks/`: providers, nested in `main.tsx` as `ThemeProvider > RunProvider > StoreProvider > App`.
+- `hooks/`: providers, nested in `main.tsx` as `ThemeProvider > RunProvider > A11yRunProvider > StoreProvider > App`.
   - `StoreProvider` holds target lists, check templates and audits (not optimistic, except `patchCheckTemplate`, which is debounced and rolls back on failure).
-  - `RunContext` holds selector-audit run state, so a run survives navigation.
+  - `RunContext` holds selector-audit run state, and `A11yRunProvider` (`useA11yRun`) holds the accessibility scan state, so runs survive navigation.
   - A11y audits, reports and link scans are **not** in the store. Pages load them directly.
 - `pages/`: one per route. Routes are declared in `App.tsx`.
 - `components/`, `utils/` (a11y scoring and diffing, run diffing, CSV, URL resolution).
@@ -89,13 +89,13 @@ React (src/)  ──invoke()──▶  #[tauri::command] (src-tauri/src/commands
 - **Events:** every event payload carries its operation id (`runId`, `scanId` or `reportId`). Listeners must filter on it and call the unlisten function. A11y re-runs emit only `a11y:progress` and `a11y:result` with `rerun: true`; the command's return value is the terminal signal.
 - **Filesystem:** the webview never picks paths. Use the `save_text_file` and `open_text_file` commands, which run native dialogs on the Rust side.
 - **Style:** Prettier (no semicolons, single quotes, trailing commas, width 120). TS is `strict` with `verbatimModuleSyntax` (use `import type`) and `erasableSyntaxOnly` (no `enum`s or parameter properties). Unused args need a `_` prefix.
-- **Tests:** frontend tests go in `src/__tests__/{components,hooks,lib,pages,utils}/` (jsdom, globals on). Mock Tauri modules with `vi.mock('@tauri-apps/api/core' | '/event', …)` and `vi.mock('@tauri-apps/plugin-opener', …)`; see the existing tests for patterns. Rust tests are inline `#[cfg(test)] mod tests`. `a11y_browser::tests::smoke_axe_scan_real_page` is `#[ignore]`d because it needs a real browser and network access.
+- **Tests:** frontend tests go in `src/__tests__/{components,hooks,lib,pages,utils}/` (jsdom, globals on). Mock Tauri modules with `vi.mock('@tauri-apps/api/core' | '/event', …)` and `vi.mock('@tauri-apps/plugin-opener', …)`; see the existing tests for patterns. Rust tests are inline `#[cfg(test)] mod tests`. `a11y_browser::tests::smoke_axe_scan_real_page` is `#[ignore]`d because it needs a real browser and network access; it scans with both browser engines.
 
 ## Gotchas
 
 - **Version:** `tauri.conf.json` reads its version from `../package.json`, and the window title is set at runtime in `lib.rs`. When bumping, update `package.json` and `src-tauri/Cargo.toml` together (CI enforces this); `Cargo.lock` follows on the next build.
 - **docs/DEVELOPMENT.md is partly stale.** CI now uses bun and runs `cargo test`, `fmt` and `format:check`. `@vitest/coverage-v8` is installed, and coverage thresholds are low baselines in `vitest.config.ts`. The window title is no longer hardcoded.
-- **The axe-core engine needs a Chromium-family browser.** It is found via `A11Y_CHROME_PATH`, then fixed macOS/Linux paths, then `which`. On Windows, `A11Y_CHROME_PATH` is effectively required. The static engine needs no browser.
+- **The axe-core and Equal Access engines need a Chromium-family browser.** It is found via `A11Y_CHROME_PATH`, then fixed macOS/Linux paths, then `which`. On Windows, `A11Y_CHROME_PATH` is effectively required. The static engine needs no browser.
 - **Limits:** link crawl depth is capped at 5, with at most 500 URLs and 10 concurrent requests. Batch size is clamped to 1..=50, timeout to at least 1 s, and axe per-page timeout to at least 15 s. History retention is 90 days by default and is pruned at startup and after runs.
 - `dist/` is stale and ignored; Vite builds into `build/`. `coverage/` and `download/` are also not source.
 - App data lives at `~/Library/Application Support/com.alchietagudin.linkcheckerapp/` on macOS.

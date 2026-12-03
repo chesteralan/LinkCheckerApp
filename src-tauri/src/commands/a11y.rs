@@ -3,6 +3,7 @@ use serde::Deserialize;
 use tauri::{AppHandle, Emitter, State};
 use uuid::Uuid;
 
+use crate::a11y_browser::BrowserEngine;
 use crate::a11y_runner::{build_report, emit_error, sanitize_audit_config};
 use crate::models::{A11yAudit, A11yCheckConfig, A11yReport, A11yReportInfo, AuditConfig};
 use crate::AppState;
@@ -163,13 +164,24 @@ pub async fn run_a11y_audit(
     };
     let token = guard.token();
 
-    let outcome = if audit.engine == "axe-core" {
-        crate::a11y_browser::run_axe_audit(&app, &audit, &target_list, &report_id, token).await
-    } else {
-        Ok(
-            crate::a11y_runner::run_static_audit(&app, &audit, &target_list, &report_id, token)
-                .await,
-        )
+    let outcome = match BrowserEngine::from_id(&audit.engine) {
+        Some(engine) => {
+            crate::a11y_browser::run_browser_audit(
+                &app,
+                &audit,
+                engine,
+                &target_list,
+                &report_id,
+                token,
+            )
+            .await
+        }
+        None => {
+            Ok(
+                crate::a11y_runner::run_static_audit(&app, &audit, &target_list, &report_id, token)
+                    .await,
+            )
+        }
     };
 
     let report = match outcome {
@@ -286,10 +298,22 @@ pub async fn rerun_a11y_pages(
     // Re-load under the job guard so we merge into the latest saved copy.
     let mut report = state.storage.load_a11y_report(&report_id).unwrap_or(report);
 
-    let new_results = if scan_audit.engine == "axe-core" {
-        crate::a11y_browser::scan_urls_axe(&app, &scan_audit, &report_id, targets, token).await?
-    } else {
-        crate::a11y_runner::scan_urls_static(&app, &scan_audit, &report_id, targets, token).await
+    let new_results = match BrowserEngine::from_id(&scan_audit.engine) {
+        Some(engine) => {
+            crate::a11y_browser::scan_urls_browser(
+                &app,
+                &scan_audit,
+                engine,
+                &report_id,
+                targets,
+                token,
+            )
+            .await?
+        }
+        None => {
+            crate::a11y_runner::scan_urls_static(&app, &scan_audit, &report_id, targets, token)
+                .await
+        }
     };
 
     merge_rerun_results(&mut report.results, new_results);
@@ -307,7 +331,8 @@ pub async fn rerun_a11y_pages(
 }
 
 /// Infer the engine of a legacy report (no `engine` field) from its issues'
-/// help URLs: axe links to Deque University, the static engine to W3C.
+/// help URLs: axe links to Deque University, Equal Access to IBM, the static
+/// engine to W3C.
 fn infer_report_engine(report: &A11yReport) -> Option<&'static str> {
     report
         .results
@@ -317,6 +342,8 @@ fn infer_report_engine(report: &A11yReport) -> Option<&'static str> {
             let url = i.help_url.as_deref()?;
             if url.contains("dequeuniversity.com") {
                 Some("axe-core")
+            } else if url.contains("able.ibm.com") {
+                Some("equal-access")
             } else if url.contains("w3.org/WAI") {
                 Some("static")
             } else {
@@ -444,6 +471,29 @@ mod tests {
         // report.standards (empty = all) wins over the audit's current wcag22
         assert!(scan.a11y_config.standards.is_empty());
         assert_eq!(scan.a11y_config.min_severity, "minor");
+    }
+
+    #[test]
+    fn infers_equal_access_engine_from_help_url() {
+        let audit = audit();
+        let mut report = build_report("r", &audit, "s".into(), None, "completed", vec![]);
+        report.engine = None;
+        let mut p = page("https://a.com", None);
+        p.issues.push(crate::models::A11yIssue {
+            issue_type: "img_alt_valid".into(),
+            element: "img".into(),
+            selector: "/html[1]/body[1]/img[1]".into(),
+            message: "m".into(),
+            severity: "critical".into(),
+            wcag: "1.1.1".into(),
+            standards: vec![],
+            help_url: Some(
+                "https://able.ibm.com/rules/archives/latest/doc/en-US/img_alt_valid.html".into(),
+            ),
+        });
+        report.results.push(p);
+        assert_eq!(infer_report_engine(&report), Some("equal-access"));
+        assert_eq!(rerun_audit(&audit, &report).engine, "equal-access");
     }
 
     #[test]

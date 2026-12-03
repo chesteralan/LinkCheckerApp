@@ -4,7 +4,7 @@ A desktop app for checking web pages. It does three jobs:
 
 - **Selector audits.** Check pages against assertions: CSS selectors, HTTP status, regex, attributes, JavaScript and accessibility checks.
 - **Link scans.** Crawl a page and report broken links.
-- **Accessibility audits.** Check pages against WCAG / EN 301 549 with a built-in static rule engine or with axe-core in headless Chromium.
+- **Accessibility audits.** Check pages against WCAG / EN 301 549 with a built-in static rule engine, or with axe-core or IBM Equal Access in headless Chromium.
 
 ![Screenshot](screenshot.png)
 
@@ -27,7 +27,7 @@ Built with [Tauri v2](https://tauri.app), [React 19](https://react.dev), [TypeSc
 - Saved scan history.
 
 ### Accessibility
-- Two engines: a **static Rust rule engine** (no browser needed) and **axe-core** (needs a Chromium-based browser).
+- Three engines: a **static Rust rule engine** (no browser needed), **axe-core** and **IBM Equal Access** (both need a Chromium-based browser).
 - Choose the standards to audit against: WCAG 2.0 / 2.1 / 2.2, Section 508, EN 301 549 and best practices.
 - Scored reports. You can re-run pages that errored (using the report's own engine and rules) and compare two reports. Pages that errored on either side of a comparison are listed separately, never as resolved.
 - Export reports as HTML or JSON.
@@ -38,7 +38,7 @@ Built with [Tauri v2](https://tauri.app), [React 19](https://react.dev), [TypeSc
 
 ## Getting started
 
-Prerequisites: [Bun](https://bun.sh) 1.3+, a Rust toolchain, and the [Tauri system dependencies](https://tauri.app/start/prerequisites/) for your OS. The axe-core engine also needs Chrome, Chromium, Edge or Brave.
+Prerequisites: [Bun](https://bun.sh) 1.3+, a Rust toolchain, and the [Tauri system dependencies](https://tauri.app/start/prerequisites/) for your OS. The axe-core and IBM Equal Access engines also need Chrome, Chromium, Edge or Brave.
 
 Prebuilt installers are published on the project's GitHub Releases page; they are no longer committed to the repository.
 
@@ -46,8 +46,8 @@ Optional environment variables (see `.env.example`):
 
 | Variable | Purpose |
 |---|---|
-| `A11Y_CHROME_PATH` | Absolute path to a Chromium-based browser for the axe-core engine. Overrides auto-detection; required on Windows. |
-| `A11Y_TEST_URL` | Page used by the ignored axe smoke test (`cargo test --manifest-path src-tauri/Cargo.toml -- --ignored`). Defaults to `https://example.com`. |
+| `A11Y_CHROME_PATH` | Absolute path to a Chromium-based browser for the axe-core and IBM Equal Access engines. Overrides auto-detection; required on Windows. |
+| `A11Y_TEST_URL` | Page used by the ignored browser-engine smoke test (`cargo test --manifest-path src-tauri/Cargo.toml -- --ignored`). Defaults to `https://example.com`. |
 
 ```bash
 bun install
@@ -75,7 +75,7 @@ The React frontend calls typed `invoke` wrappers in `src/lib/tauri.ts`. On the R
 
 - `reqwest` fetches pages, and `scraper` parses them and evaluates the checks.
 - The JavaScript check type runs on `boa_engine`.
-- The axe-core engine uses `chromiumoxide` to drive headless Chromium.
+- The axe-core and IBM Equal Access engines use `chromiumoxide` to drive headless Chromium.
 
 Progress streams back to the frontend as Tauri events. All data is stored as JSON files in the app data directory, for example `~/Library/Application Support/com.alchietagudin.linkcheckerapp/` on macOS.
 
@@ -92,11 +92,12 @@ src/
 └── __tests__/      # Vitest tests
 src-tauri/
 ├── assets/axe.min.js   # Bundled axe-core
+├── assets/ace.js       # Bundled IBM Equal Access engine
 └── src/
     ├── commands/       # Tauri command handlers (CRUD, runs, a11y, files)
     ├── checker.rs      # Fetch + parse + check engine, link scanning
     ├── a11y.rs         # Static accessibility rule engine
-    ├── a11y_browser.rs # Headless Chromium + axe-core
+    ├── a11y_browser.rs # Headless Chromium + axe-core / Equal Access
     ├── a11y_runner.rs  # Accessibility audit runner
     ├── models.rs       # Shared structs (serde camelCase)
     ├── storage.rs      # JSON file persistence

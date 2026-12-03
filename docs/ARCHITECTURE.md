@@ -9,7 +9,7 @@ LinkCheckerApp is a **Tauri v2** desktop app with three layers:
 | Layer | Location | Responsibility |
 |---|---|---|
 | Tauri shell | `src-tauri/src/main.rs`, `src-tauri/src/lib.rs`, `src-tauri/tauri.conf.json`, `src-tauri/capabilities/default.json` | Opens the window, registers plugins (`log` in debug builds only, `dialog`, `opener`), creates the app data dir, builds `AppState`, and registers every IPC command. |
-| Rust backend | `src-tauri/src/` | CRUD over persisted entities, HTTP fetching (`reqwest`), HTML parsing (`scraper`), the selector/regex/attribute/status/JS check engine (`checker.rs`, with `boa_engine` for JavaScript checks), the link crawler (`commands/runs.rs::check_links`), static accessibility rules (`a11y.rs`), and axe-core in headless Chromium (`a11y_browser.rs`, via `chromiumoxide`). |
+| Rust backend | `src-tauri/src/` | CRUD over persisted entities, HTTP fetching (`reqwest`), HTML parsing (`scraper`), the selector/regex/attribute/status/JS check engine (`checker.rs`, with `boa_engine` for JavaScript checks), the link crawler (`commands/runs.rs::check_links`), static accessibility rules (`a11y.rs`), and axe-core or IBM Equal Access in headless Chromium (`a11y_browser.rs`, via `chromiumoxide`). |
 | React frontend | `src/` | React 19 + TypeScript + Tailwind. Typed `invoke` wrappers live in `src/lib/tauri.ts`. Global state lives in context providers under `src/hooks/`. Pages live in `src/pages/`. |
 
 The shell holds shared state in `AppState` (`src-tauri/src/lib.rs`):
@@ -39,7 +39,7 @@ At startup, `lib.rs::run` does the following in order:
 | `src-tauri/src/checker.rs` | `Checker::run`: fetches each URL and runs `CheckType::{Selector, Status, Regex, Attribute, Accessibility, JavaScript}` checks. It applies `origin_override`/`url_postfix`, emits `run:*` events tagged with the run's `runId`, checkpoints the partial run, and saves the final run. Also holds the `CancelRegistry` (one `CancelToken` per run or link scan). |
 | `src-tauri/src/a11y.rs` | `run_a11y_scan(html, &A11yCheckConfig)`: static rule categories (document, headings, landmarks, aria, interactive, media, tables, forms). |
 | `src-tauri/src/a11y_runner.rs` | `A11yRunner` allows one accessibility job (run or re-run) at a time: `begin(job_id)` returns a `JobGuard` with a `CancelToken`. `run_static_audit`/`scan_urls_static` run the static engine concurrently (batch size clamped to 1..=50, timeout >= 1 s). Also contains `compute_a11y_summary` and `sanitize_audit_config`. |
-| `src-tauri/src/a11y_browser.rs` | Finds a Chromium-family browser (env `A11Y_CHROME_PATH`, then fixed macOS/Linux paths, then `which`). Injects the bundled `src-tauri/assets/axe.min.js` (`include_str!`), runs `axe.run` with tags mapped from the selected standards, and converts violations to `A11yIssue`. Captures the real HTTP status; 4xx/5xx pages become errored results. Contains `run_axe_audit` and `scan_urls_axe`. |
+| `src-tauri/src/a11y_browser.rs` | Finds a Chromium-family browser (env `A11Y_CHROME_PATH`, then fixed macOS/Linux paths, then `which`). Runs one of two `BrowserEngine`s: axe-core (injects `src-tauri/assets/axe.min.js` and runs `axe.run` with tags mapped from the selected standards) or IBM Equal Access (injects `src-tauri/assets/ace.js` and `equal-access-run.js` and checks against policies mapped from the standards). Both bundles are embedded with `include_str!`. Converts results to `A11yIssue`. Captures the real HTTP status; 4xx/5xx pages become errored results. Contains `run_browser_audit` and `scan_urls_browser`. |
 | `src-tauri/src/commands/*.rs` | `#[tauri::command]` handlers, grouped by domain (§3). `commands/mod.rs` adds `AppState::lock_data()` (poison-tolerant) and `AppState::mutate_data(f)`, which applies a change to a copy, saves it, and only then commits it in memory. |
 
 ## 2. Component and data-flow diagram
@@ -50,9 +50,11 @@ flowchart LR
     Pages["pages/*"]
     Store["StoreProvider / StoreContext<br/>(targetLists, checkTemplates, audits)"]
     Run["RunProvider / useRun<br/>(selector-audit run state)"]
+    A11yRun["A11yRunProvider / useA11yRun<br/>(accessibility scan state)"]
     Theme["ThemeProvider<br/>(localStorage 'theme')"]
     API["lib/tauri.ts<br/>invoke wrappers"]
-    Pages --> Store & Run & API
+    Pages --> Store & Run & A11yRun & API
+    A11yRun --> API
     Store --> API
     Run --> API
   end
@@ -63,7 +65,7 @@ flowchart LR
     Checker["checker.rs<br/>Checker"]
     Crawl["runs.rs::check_links<br/>(BFS crawler)"]
     A11yR["a11y_runner.rs<br/>static engine"]
-    A11yB["a11y_browser.rs<br/>axe-core + headless Chromium"]
+    A11yB["a11y_browser.rs<br/>axe-core / Equal Access + headless Chromium"]
     Rules["a11y.rs<br/>static rules"]
     Storage["storage.rs<br/>Storage"]
   end
@@ -178,7 +180,7 @@ How `check_links` crawls:
 | `create_a11y_audit` | Takes one `input` object (`A11yAuditInput`). `engine` defaults to `"static"`; batch size and timeout are sanitized. Saves. | `createA11yAudit` (wraps the data as `{ input }`) |
 | `update_a11y_audit` | Patches fields, including `targetListId` and `engine`. Saves. | `updateA11yAudit` |
 | `delete_a11y_audit` | Removes the audit, saves, and deletes its reports (`delete_a11y_audit_reports`). | `deleteA11yAudit` |
-| `run_a11y_audit` | Runs the static or axe-core engine and saves the final `A11yReport`, then emits the terminal event. Rejects with "An accessibility run is already in progress" if a run or re-run is active. | `runA11yAudit` |
+| `run_a11y_audit` | Runs the static, axe-core or Equal Access engine and saves the final `A11yReport`, then emits the terminal event. Rejects with "An accessibility run is already in progress" if a run or re-run is active. | `runA11yAudit` |
 | `cancel_a11y_run` | Cancels the active accessibility run or re-run. | `cancelA11yRun` |
 | `list_a11y_reports` | `A11yReportInfo[]`, newest first by the timestamp in the file name. | `listA11yReports` |
 | `get_a11y_report` | Loads one report. | `getA11yReport` |
@@ -200,9 +202,9 @@ All events are sent with `app.emit(...)`, which broadcasts to every window.
 | `linkcheck:discovered` | `check_links` | `{ scanId, url, depth, sourceUrl }` | `LinkCheckerPage.tsx` |
 | `linkcheck:checking` | `check_links` | `{ scanId, url, depth, sourceUrl }` | `LinkCheckerPage.tsx` |
 | `linkcheck:cancelled` | `check_links` | `{ scanId }` | `LinkCheckerPage.tsx` |
-| `a11y:progress` | `a11y_runner.rs`, `a11y_browser.rs` | `{ reportId, checked, total, rerun }` | `AccessibilityPage.tsx`, `A11yReportPage.tsx` (re-runs) |
-| `a11y:result` | `a11y_runner.rs`, `a11y_browser.rs` | `A11yPageResult & { reportId, rerun }` | `AccessibilityPage.tsx`, `A11yReportPage.tsx` (re-runs) |
-| `a11y:complete` | `commands/a11y.rs` (after the save) | `A11yReport` | not listened to; the `runA11yAudit` promise is the terminal signal |
+| `a11y:progress` | `a11y_runner.rs`, `a11y_browser.rs` | `{ reportId, checked, total, rerun }` | `A11yRunProvider.tsx`, `A11yReportPage.tsx` (re-runs) |
+| `a11y:result` | `a11y_runner.rs`, `a11y_browser.rs` | `A11yPageResult & { reportId, rerun }` | `A11yRunProvider.tsx`, `A11yReportPage.tsx` (re-runs) |
+| `a11y:complete` | `commands/a11y.rs` (after the save) | `A11yReport` | `A11yRunProvider.tsx` keeps it as the finished report; the `runA11yAudit` promise is still the terminal signal |
 | `a11y:cancelled` | `commands/a11y.rs` (followed by `a11y:complete`) | `A11yReport` | not listened to |
 | `a11y:error` | `commands/a11y.rs` (lookup failure, job already running, browser launch failure, save failure) | `{ reportId: string \| null, message }` | not listened to; the command rejects with the same message |
 
@@ -213,7 +215,7 @@ Every payload carries the id of its operation, so pages ignore events from other
 The provider order comes from `src/main.tsx`:
 
 ```
-StrictMode > BrowserRouter > ThemeProvider > RunProvider > StoreProvider > App
+StrictMode > BrowserRouter > ThemeProvider > RunProvider > A11yRunProvider > StoreProvider > App
 ```
 
 - **StoreProvider / StoreContext** (`src/hooks/StoreProvider.tsx`, `src/hooks/StoreContext.tsx`; `useStore` is re-exported from `src/hooks/useStore.ts`)
@@ -227,7 +229,13 @@ StrictMode > BrowserRouter > ThemeProvider > RunProvider > StoreProvider > App
   - `start(auditId, ...)` and `startQuick(urls, checks, config, ...)` generate a `runId`, cancel any active run, subscribe to `run:*` events filtered by `runId`, then call the command. They never reject: failures set `error`.
   - `run:result` appends to `run.results`. `run:complete` replaces `run` and unsubscribes. If the command resolves first, the saved run is loaded with `getRunResults`.
   - Because this lives in a top-level provider, a run keeps going while the user navigates. `App.tsx` shows a global progress indicator and Cancel button in the header, and links to `runPagePath`.
-  - This context covers selector audits only. Accessibility runs keep their state locally in `AccessibilityPage`, and link checks keep theirs in `LinkCheckerPage`.
+  - This context covers selector audits only. Accessibility scans use `A11yRunProvider` (below), and link checks keep their state in `LinkCheckerPage`.
+- **A11yRunProvider / A11yRunContext** (`src/hooks/A11yRunProvider.tsx`, `src/hooks/A11yRunContext.ts`) and **useA11yRun** (`src/hooks/useA11yRun.ts`)
+  - State: `{ audit, running, cancelling, reportId, progress, results, report, error }` for the current or last accessibility scan.
+  - `start(audit)` returns `false` and does nothing while a scan is running (the backend runs one accessibility job at a time). Otherwise it resets the state, subscribes to `a11y:progress`, `a11y:result` and `a11y:complete`, then calls `runA11yAudit`. The report id is adopted from the first event, and events with `rerun: true` or another report id are ignored.
+  - The command's promise is the terminal signal. On success the report from `a11y:complete` is kept, or loaded with `getA11yReport` if the event has not arrived 250 ms later. A rejection sets `error`.
+  - `cancel()` calls `cancelA11yRun` and sets `cancelling` until the command resolves with the partial report.
+  - `AccessibilityPage` starts scans and links to `A11yRunPage`, which renders this state.
 - **ThemeProvider / useTheme** (`src/hooks/ThemeContext.tsx`)
   - `theme` is one of `'light' | 'dark' | 'system'` and is saved in `localStorage['theme']`.
   - `system` follows `prefers-color-scheme` through `useSyncExternalStore`.
@@ -255,6 +263,7 @@ Routes are defined in `src/App.tsx` with `react-router-dom` (`BrowserRouter` is 
 | `/link-checker/history` | `LinkCheckHistoryPage` |
 | `/link-checker/history/:scanId` | `LinkCheckScanPage` |
 | `/accessibility` | `AccessibilityPage` |
+| `/accessibility/audits/:auditId/run` | `A11yRunPage` (live view of the current scan) |
 | `/accessibility/reports/diff/:idA/:idB` | `A11yReportDiffPage` |
 | `/accessibility/reports/:reportId` | `A11yReportPage` |
 | `*` | `NotFound` (in `App.tsx`) |
@@ -272,7 +281,7 @@ Routes are defined in `src/App.tsx` with `react-router-dom` (`BrowserRouter` is 
 | `CheckTemplate` | `id`, `name`, `checks: SelectorCheck[]`, timestamps, `pinned`, `folder?` | |
 | `SelectorCheck` | `id`, `selector`, `label`, `checkType`, `expectedStatus?`, `pattern?`, `attributeName?`, `attributeValue?`, `a11yConfig?` | `checkType` is `CheckType`: `selector` (default), `status`, `regex`, `attribute`, `accessibility`, or `javascript` (older files with `"javaScript"` still load). |
 | `Audit` | `id`, `name`, `targetListId`, `checkTemplateId`, `config: AuditConfig`, `originOverride?`, `urlPostfix?`, `createdAt`, `pinned`, `folder?`, `baselineRunId?` | |
-| `A11yAudit` | `id`, `name`, `targetListId`, `engine` (`"static"` or `"axe-core"`), `a11yConfig`, `config`, `originOverride?`, `urlPostfix?`, `createdAt`, `pinned`, `folder?` | |
+| `A11yAudit` | `id`, `name`, `targetListId`, `engine` (`"static"`, `"axe-core"` or `"equal-access"`), `a11yConfig`, `config`, `originOverride?`, `urlPostfix?`, `createdAt`, `pinned`, `folder?` | |
 | `AuditConfig` | `mode` (`"sequential"` or `"batch"`), `batchSize` (default 5), `timeoutSecs` (default 10), `headers`, `cookies: KeyValuePair[]` | |
 | `A11yCheckConfig` | `minSeverity` (default `"minor"`), `categories[]`, `standards[]` | An empty list means "all". |
 
@@ -352,7 +361,7 @@ The legacy file `history.json` (a `Vec<AuditRun>`) is split into `history/` file
 
 - **Selector audits** (`checker.rs`): concurrency comes from a `tokio::sync::Semaphore`, with 1 permit when `mode == "sequential"` and `batch_size` (clamped to 1..=50) permits otherwise. Timeouts are at least 1 s.
 - **Static a11y engine** (`a11y_runner.rs`): uses the same semaphore model and clamps.
-- **axe-core engine** (`a11y_browser.rs`): launches one headless Chromium with a temporary profile directory that is removed at the end. Each page has a timeout of `max(timeout_secs, 15)` seconds.
+- **Browser engines** (axe-core and Equal Access, `a11y_browser.rs`): launches one headless Chromium with a temporary profile directory that is removed at the end. Each page has a timeout of `max(timeout_secs, 15)` seconds.
 - **Cancellation:** each selector run and link scan registers its own `CancelToken` in `Checker`'s `CancelRegistry`, keyed by `runId`/`scanId`. `cancel_run(runId)` / `cancel_link_check(scanId)` cancel one operation (or all when the id is omitted). In-flight tasks are aborted, no events are emitted after `run:cancelled`, and the cancelled record is the last one saved.
 - **Accessibility jobs:** `A11yRunner` allows one job (run or re-run) at a time; starting another is rejected. `cancel_a11y_run` cancels whichever job is active.
 - **Poisoned locks:** shared mutexes are locked through `lock_or_recover`, so a panic in one task does not break later commands.

@@ -8,7 +8,7 @@ Accessibility checks run in three places. All three use the same static rule eng
 
 | Entry point | Where | Engine | Config |
 |---|---|---|---|
-| **Accessibility audits** (sidebar → Accessibility, `/accessibility`) | `src-tauri/src/commands/a11y.rs`, `a11y_runner.rs`, `a11y_browser.rs` | `static` or `axe-core` | Per audit: `A11yAudit.a11y_config` + `AuditConfig` |
+| **Accessibility audits** (sidebar → Accessibility, `/accessibility`) | `src-tauri/src/commands/a11y.rs`, `a11y_runner.rs`, `a11y_browser.rs` | `static`, `axe-core` or `equal-access` | Per audit: `A11yAudit.a11y_config` + `AuditConfig` |
 | **Check-template check type** `accessibility` | `run_accessibility_check` in `src-tauri/src/checker.rs` | static only | `SelectorCheck.a11y_config` (defaults when absent) |
 | **Link scan** "include accessibility" option | `scan_a11y` in `src-tauri/src/commands/runs.rs` | static only | Always `A11yCheckConfig::default()` |
 
@@ -17,7 +17,7 @@ The rest of this document covers the standalone audits unless it says otherwise.
 ### Data model (`src-tauri/src/models.rs`, mirrored in `src/types/index.ts`)
 
 - **`A11yCheckConfig`**: `min_severity` (default `"minor"`), `categories: Vec<String>` (empty means all), `standards: Vec<String>` (empty means all).
-- **`A11yAudit`**: `id`, `name`, `target_list_id`, `engine` (`"static"` | `"axe-core"`, default `"static"`), `a11y_config`, `config: AuditConfig` (mode, batch size, timeout, headers, cookies), `origin_override`, `url_postfix`, `created_at`, `pinned`, `folder`.
+- **`A11yAudit`**: `id`, `name`, `target_list_id`, `engine` (`"static"` | `"axe-core"` | `"equal-access"`, default `"static"`), `a11y_config`, `config: AuditConfig` (mode, batch size, timeout, headers, cookies), `origin_override`, `url_postfix`, `created_at`, `pinned`, `folder`.
 - **`A11yIssue`**: `issue_type` (rule id), `element` (tag name), `selector`, `message`, `severity` (`critical` | `serious` | `moderate` | `minor`), `wcag` (criterion such as `"1.1.1"`, or `""`), `standards: Vec<String>`, `help_url`.
 - **`A11yPageResult`**: `url`, `page_title`, `status`, `status_text`, `response_time_ms`, `error`, `issues`.
 - **`A11yReport`**: `id`, `audit_id`, `started_at`, `completed_at`, `status` (`running` | `completed` | `cancelled` | `error`), `results`, `summary: A11ySummary`, `standards` (a copy of the audit's selected standards at run time).
@@ -259,18 +259,75 @@ cd src-tauri && cargo test smoke_axe_scan_real_page -- --ignored --nocapture
 
 ---
 
+## Engine 3: Headless browser + IBM Equal Access (`src-tauri/src/a11y_browser.rs`)
+
+The `equal-access` engine runs IBM's [`accessibility-checker-engine`](https://www.npmjs.com/package/accessibility-checker-engine) (Apache-2.0), the rule engine behind the IBM Equal Access Accessibility Checker. It shares everything with the axe engine except the in-page step: the same browser lookup and launch, one tab per page, one page at a time, the same timeouts, HTTP status capture and error handling. `BrowserEngine::from_id` picks the engine from `A11yAudit.engine`, and `run_engine` does the engine-specific work.
+
+### Injecting and running the engine
+
+- `accessibility-checker-engine` **4.0.35** is stored at `src-tauri/assets/ace.js` (its licence header is in `ace.js.LICENSE.txt`) and compiled in with `include_str!` (`ACE_SOURCE`). To upgrade, copy `ace.js` and `ace.js.LICENSE.txt` from the npm package.
+- After navigation the engine evaluates `ACE_SOURCE`, then `src-tauri/assets/equal-access-run.js` (`ACE_RUNNER`), which defines `window.__linkCheckerAce(policies)`. That function runs `new ace.Checker().check(document, policies)` and returns the non-passing results as a JSON string, each with the WCAG success criteria and IBM toolkit level its rule has in those policies (from `checker.getGuidelines()`) and its help URL (`checker.engine.getHelp`).
+- Results with outcome `PASS`, and any level other than `VIOLATION` or `RECOMMENDATION`, are dropped in the page.
+
+### Standards → policies (`ace_policies_for_standards`)
+
+| Selection | Policy |
+|---|---|
+| *(none)* | `IBM_Accessibility` |
+| `wcag20` | `WCAG_2_0` |
+| `wcag21` | `WCAG_2_1` |
+| `wcag22` | `WCAG_2_2` |
+| `section508`, `en301549`, `bestpractice` | `IBM_Accessibility` (WCAG 2.2 AA plus IBM's Section 508 and EN 301 549 requirements and its recommendations) |
+
+Policies are deduplicated and all passed to one `check` call.
+
+### Mapping results to `A11yIssue` (`ace_results_to_issues`)
+
+Equal Access has no impact scale. Each result has a level (`VIOLATION` or `RECOMMENDATION`), an outcome (`FAIL`, `POTENTIAL` or `MANUAL`) and, per policy, a toolkit level from 1 (fix first) to 3. Severity (`ace_severity`) is:
+
+| Result | `severity` |
+|---|---|
+| `VIOLATION` / `FAIL`, toolkit level 1 | `critical` |
+| `VIOLATION` / `FAIL`, other toolkit levels | `serious` |
+| `VIOLATION` / `POTENTIAL` or `MANUAL` (needs manual review) | `moderate` |
+| `RECOMMENDATION` | `minor` |
+
+| Equal Access field | `A11yIssue` field |
+|---|---|
+| `ruleId` | `issue_type` (e.g. `img_alt_valid`) |
+| `message` | `message` (falls back to the rule id) |
+| `getHelp(ruleId, reasonId)` | `help_url` (an `able.ibm.com` rule page) |
+| first WCAG success criterion the rule maps to | `wcag` (`""` for rules mapped only to IBM's `HTML` or `ARIA` checkpoints) |
+| `path.dom` (an XPath such as `/html[1]/body[1]/img[1]`) | `selector` (`"document"` when empty) |
+| first tag name in `snippet` | `element` |
+| level `RECOMMENDATION` → `best-practice`; outcome `POTENTIAL`/`MANUAL` → `needs-review` | `standards` |
+
+The caps match axe: at most **25 elements per rule** and **1000 issues per page**, with `truncated` set when either drops results. Issues are then filtered by `min_severity`, so a minimum of `serious` hides potential violations and recommendations. `categories` has no effect on this engine.
+
+Selectors are XPath, not CSS, so issues from this engine do not line up with axe issues in a report diff. Diffs only compare reports of the same audit, and re-runs keep the report's engine.
+
+### Legacy reports and re-runs
+
+Reports store `engine: "equal-access"`. For a report without an `engine` field, `infer_report_engine` treats `able.ibm.com` help URLs as Equal Access. Re-runs call `scan_urls_browser` with the report's engine.
+
+### Tests
+
+`ace_policies_mapping`, `ace_severity_mapping`, `ace_results_map_to_issues`, `ace_results_cap_and_truncation_flag` and `parse_ace_results_rejects_garbage` are unit tests. The ignored `smoke_axe_scan_real_page` test scans its page with both browser engines.
+
+---
+
 ## Audit standards (`src/utils/a11yStandards.ts`)
 
 The UI ids and labels are defined in `A11Y_STANDARDS` in `src/pages/AccessibilityPage.tsx`, and `standardLabel` and `standardsLabel` turn ids into display labels:
 
-| id | Label | Static engine meaning | axe engine meaning |
-|---|---|---|---|
-| `wcag20` | WCAG 2.0 | criteria from 2.0 | `wcag2a/aa` |
-| `wcag21` | WCAG 2.1 | 2.0 + 2.1 | + `wcag21a/aa` |
-| `wcag22` | WCAG 2.2 | 2.0 + 2.1 + 2.2 | + `wcag22a/aa` |
-| `section508` | Section 508 | treated as WCAG 2.0 | `section508` + `wcag2a/aa` |
-| `en301549` | EN 301 549 | treated as WCAG 2.1 | WCAG 2.1 A/AA + native `EN-301-549` tag |
-| `bestpractice` | Best practices | only issues without a WCAG criterion (none exist) | `best-practice` |
+| id | Label | Static engine meaning | axe engine meaning | Equal Access policy |
+|---|---|---|---|---|
+| `wcag20` | WCAG 2.0 | criteria from 2.0 | `wcag2a/aa` | `WCAG_2_0` |
+| `wcag21` | WCAG 2.1 | 2.0 + 2.1 | + `wcag21a/aa` | `WCAG_2_1` |
+| `wcag22` | WCAG 2.2 | 2.0 + 2.1 + 2.2 | + `wcag22a/aa` | `WCAG_2_2` |
+| `section508` | Section 508 | treated as WCAG 2.0 | `section508` + `wcag2a/aa` | `IBM_Accessibility` |
+| `en301549` | EN 301 549 | treated as WCAG 2.1 | WCAG 2.1 A/AA + native `EN-301-549` tag | `IBM_Accessibility` |
+| `bestpractice` | Best practices | only issues without a WCAG criterion (none exist) | `best-practice` | `IBM_Accessibility` |
 
 `standardsLabel([])` returns `"All standards"`. The selected standards are copied onto every report (`A11yReport.standards`) so that exports describe themselves.
 
@@ -310,7 +367,7 @@ The score drops quickly: 10 critical issues on a page bring it to 0. The axe eng
   1. Load the report and its audit. The audit's **current** engine and `a11y_config` are used, not the settings in effect when the report was made.
   2. The targets are the `urls` passed in, or, when none are given, every result that has an `error`. If there are no targets, the report is returned unchanged.
   3. The URLs stored on the report have already been transformed, so origin override and postfix are **not** applied again.
-  4. `scan_urls_static`: sequential, using the same HTTP client settings. `scan_urls_axe`: sequential, in a fresh browser.
+  4. `scan_urls_static`: sequential, using the same HTTP client settings. `scan_urls_browser` (axe-core and Equal Access): sequential, in a fresh browser.
   5. `merge_rerun_results` replaces each result whose `url` matches, and appends any URL it does not find.
   6. The summary is recomputed and `completed_at` is set to now. `status` and `standards` are left as they were. The report is saved over the same file.
 - Progress is reported through `a11y:progress` and `a11y:result`. No `a11y:complete` event is sent; the command returns the updated report instead.
@@ -344,12 +401,19 @@ Errored pages have no issues, so a page that errored in A and has issues in B sh
 
 ## Running and configuring an audit (`src/pages/AccessibilityPage.tsx`)
 
-The form fields are name, target list, engine (`Static HTML (fast)` or `axe-core (headless browser)`), minimum severity, mode (batch or sequential), batch size (1–20), timeout (1–120 s, default 10), rule categories and standards.
+The form fields are name, target list, engine (`Static HTML (fast)`, `axe-core (headless browser)` or `IBM Equal Access (headless browser)`, from `A11Y_ENGINES` in `src/utils/constants.ts`), minimum severity, mode (batch or sequential), batch size (1–20), timeout (1–120 s, default 10), rule categories and standards.
 
+- Each audit card has **Edit**, **Duplicate** and **Delete** buttons. **Duplicate** creates a new audit named `<name> (copy)` with the same target list, engine, rules, run settings (including headers and cookies), origin override, URL postfix and folder. The copy is not pinned and has no reports.
 - If every category checkbox is unchecked, `categories` becomes `[]`, which the engine treats as **all** categories.
-- The category checkboxes are still shown when the axe engine is selected, even though that engine ignores them.
+- The category checkboxes are still shown when a browser engine is selected, even though those engines ignore them.
 
-While a run is in progress, the page shows a progress bar and live results driven by the events above.
+**Run Audit** starts the scan through `A11yRunProvider` (`src/hooks/A11yRunProvider.tsx`) and opens the run page, `src/pages/A11yRunPage.tsx` (route `/accessibility/audits/:auditId/run`). The scan state lives in that app-level provider, so it keeps updating while the user is on other pages.
+
+- The run page shows a progress bar, the pages scanned so far against the total, issue counts by severity, the number of errored pages, and a Cancel button.
+- Scanned pages are listed newest first as `a11y:result` events arrive. Each row shows the page title or URL, issue counts by severity (or the error), the HTTP status and the time taken. Expanding a row shows its issues.
+- When the scan ends, the heading says whether it completed, was cancelled or failed. An **Open report** button goes to the saved report; it is not shown when the scan failed.
+- While a scan runs, every Run Audit button is disabled, and the Accessibility page shows a banner with a **View progress** button that returns to the run page. The page reloads its report list when the scan ends.
+- The run page only shows the current or last scan. Opening it for another audit says that no scan of that audit is running.
 
 ---
 

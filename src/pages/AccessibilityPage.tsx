@@ -1,28 +1,13 @@
 import { useState, useEffect, useCallback, useId, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { useStore } from '@/hooks/useStore'
+import { useA11yRun } from '@/hooks/useA11yRun'
 import { Modal } from '@/components/Modal'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { A11yCategoryPicker } from '@/components/A11yCategoryPicker'
-import { A11Y_SEVERITIES, A11Y_STANDARDS } from '@/utils/constants'
-import {
-  listA11yAudits,
-  createA11yAudit,
-  updateA11yAudit,
-  deleteA11yAudit,
-  runA11yAudit,
-  cancelA11yRun,
-  listA11yReports,
-} from '@/lib/tauri'
-import type {
-  A11yAudit,
-  A11yReportInfo,
-  A11yPageResult,
-  A11yCheckConfig,
-  A11yProgressEvent,
-  A11yResultEvent,
-} from '@/types'
+import { A11Y_ENGINES, A11Y_SEVERITIES, A11Y_STANDARDS, a11yEngineLabel } from '@/utils/constants'
+import { listA11yAudits, createA11yAudit, updateA11yAudit, deleteA11yAudit, listA11yReports } from '@/lib/tauri'
+import type { A11yAudit, A11yReportInfo, A11yCheckConfig } from '@/types'
 
 interface FormState {
   id: string | null
@@ -58,10 +43,8 @@ export function AccessibilityPage() {
   const [showForm, setShowForm] = useState(false)
   const [form, setForm] = useState<FormState>(EMPTY_FORM)
   const [deleteTarget, setDeleteTarget] = useState<A11yAudit | null>(null)
-  const [runningId, setRunningId] = useState<string | null>(null)
-  const [progress, setProgress] = useState<{ checked: number; total: number } | null>(null)
-  const [liveResults, setLiveResults] = useState<A11yPageResult[]>([])
-  const [runError, setRunError] = useState<string | null>(null)
+  const run = useA11yRun()
+  const [actionError, setActionError] = useState<string | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const fieldId = useId()
@@ -93,14 +76,12 @@ export function AccessibilityPage() {
     }
   }, [])
 
-  // Listeners for the active run. Kept in a ref so they are removed on unmount
-  // even while the run command is still pending.
-  const unlistenRef = useRef<UnlistenFn[]>([])
-  const stopListening = useCallback(() => {
-    unlistenRef.current.forEach((u) => u())
-    unlistenRef.current = []
-  }, [])
-  useEffect(() => stopListening, [stopListening])
+  // Reload the report list when a scan finishes, so its new report shows up.
+  const wasRunning = useRef(run.running)
+  useEffect(() => {
+    if (wasRunning.current && !run.running) refresh().catch(() => {})
+    wasRunning.current = run.running
+  }, [run.running, refresh])
 
   async function handleSave() {
     if (!form.name.trim() || !form.targetListId) return
@@ -162,59 +143,26 @@ export function AccessibilityPage() {
     setShowForm(true)
   }
 
-  async function handleRun(audit: A11yAudit) {
-    if (runningId) return
-    setRunningId(audit.id)
-    setProgress(null)
-    setLiveResults([])
-    setRunError(null)
-
-    // The backend assigns the report id; adopt it from the first event and
-    // ignore anything from a different job (for example a re-run started from
-    // a report page, which is flagged `rerun: true`).
-    let reportId: string | null = null
-    const accept = (p: { reportId: string; rerun: boolean }) => {
-      if (p.rerun) return false
-      if (reportId === null) reportId = p.reportId
-      return p.reportId === reportId
-    }
-
-    // Register listeners before invoking so a fast run cannot slip past them.
-    stopListening()
-    try {
-      unlistenRef.current.push(
-        await listen<A11yProgressEvent>('a11y:progress', (e) => {
-          if (accept(e.payload)) setProgress({ checked: e.payload.checked, total: e.payload.total })
-        }),
-      )
-      unlistenRef.current.push(
-        await listen<A11yResultEvent>('a11y:result', (e) => {
-          if (!accept(e.payload)) return
-          // eslint-disable-next-line @typescript-eslint/no-unused-vars
-          const { reportId: _r, rerun: _x, ...result } = e.payload
-          setLiveResults((prev) => [...prev, result])
-        }),
-      )
-      // The command resolves only after the report is saved (and after
-      // a11y:complete / a11y:cancelled have been emitted), and rejects with the
-      // same message a11y:error carries, so the promise is the terminal signal.
-      await runA11yAudit(audit.id)
-    } catch (e) {
-      setRunError(String(e))
-    } finally {
-      stopListening()
-      setRunningId(null)
-      setProgress(null)
-      setLiveResults([])
-      refresh().catch(() => {})
-    }
+  function handleRun(audit: A11yAudit) {
+    if (!run.start(audit)) return
+    navigate(`/accessibility/audits/${audit.id}/run`)
   }
 
-  async function handleCancel() {
+  async function handleDuplicate(audit: A11yAudit) {
     try {
-      await cancelA11yRun()
+      await createA11yAudit({
+        name: `${audit.name} (copy)`,
+        targetListId: audit.targetListId,
+        engine: audit.engine,
+        a11yConfig: audit.a11yConfig,
+        config: audit.config,
+        originOverride: audit.originOverride ?? undefined,
+        urlPostfix: audit.urlPostfix ?? undefined,
+        folder: audit.folder ?? undefined,
+      })
+      refresh().catch(() => {})
     } catch (e) {
-      setRunError(`Could not cancel: ${String(e)}`)
+      setActionError(`Could not duplicate "${audit.name}": ${String(e)}`)
     }
   }
 
@@ -226,13 +174,13 @@ export function AccessibilityPage() {
       refresh().catch(() => {})
     } catch (e) {
       setDeleteTarget(null)
-      setRunError(`Could not delete "${deleteTarget.name}": ${String(e)}`)
+      setActionError(`Could not delete "${deleteTarget.name}": ${String(e)}`)
     }
   }
 
   if (loading) return <div className="text-muted-foreground">Loading...</div>
 
-  const issuesSoFar = liveResults.reduce((n, r) => n + r.issues.length, 0)
+  const runningAudit = run.running ? run.audit : null
 
   return (
     <div className="space-y-6">
@@ -262,15 +210,15 @@ export function AccessibilityPage() {
         </div>
       )}
 
-      {runError && (
+      {actionError && (
         <div
           role="alert"
           className="border border-destructive/40 bg-destructive/5 rounded-lg p-3 text-sm text-destructive flex items-start justify-between gap-3"
         >
-          <span>{runError}</span>
+          <span>{actionError}</span>
           <button
             type="button"
-            onClick={() => setRunError(null)}
+            onClick={() => setActionError(null)}
             aria-label="Dismiss error"
             className="text-xs hover:underline shrink-0"
           >
@@ -279,37 +227,20 @@ export function AccessibilityPage() {
         </div>
       )}
 
-      {runningId && (
-        <div className="border border-primary/40 bg-primary/5 rounded-lg p-4 space-y-2">
-          <div className="flex items-center justify-between text-sm">
-            <span className="flex items-center gap-2" role="status" aria-live="polite">
-              <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" aria-hidden="true" />
-              Scanning{progress ? `: ${progress.checked}/${progress.total} pages` : '...'}
-              {issuesSoFar > 0 && <span className="text-muted-foreground">· {issuesSoFar} issues so far</span>}
-            </span>
-            <button
-              type="button"
-              onClick={handleCancel}
-              className="text-xs px-2 py-0.5 bg-destructive text-destructive-foreground rounded font-medium hover:opacity-90"
-            >
-              Cancel
-            </button>
-          </div>
-          {progress && (
-            <div
-              className="w-full h-1.5 bg-muted rounded-full overflow-hidden"
-              role="progressbar"
-              aria-label="Accessibility scan progress"
-              aria-valuemin={0}
-              aria-valuemax={progress.total}
-              aria-valuenow={progress.checked}
-            >
-              <div
-                className="h-full bg-primary rounded-full transition-all"
-                style={{ width: `${progress.total > 0 ? (progress.checked / progress.total) * 100 : 0}%` }}
-              />
-            </div>
-          )}
+      {runningAudit && (
+        <div className="border border-primary/40 bg-primary/5 rounded-lg p-3 flex items-center justify-between gap-3 text-sm">
+          <span className="flex items-center gap-2" role="status" aria-live="polite">
+            <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" aria-hidden="true" />
+            Scanning {runningAudit.name}
+            {run.progress ? `: ${run.progress.checked}/${run.progress.total} pages` : '...'}
+          </span>
+          <button
+            type="button"
+            onClick={() => navigate(`/accessibility/audits/${runningAudit.id}/run`)}
+            className="text-xs px-2 py-1 border border-border rounded hover:bg-muted transition-colors"
+          >
+            View progress
+          </button>
         </div>
       )}
 
@@ -317,7 +248,7 @@ export function AccessibilityPage() {
         {audits.map((audit) => {
           const tl = targetLists.find((t) => t.id === audit.targetListId)
           const auditReports = reports.filter((r) => r.auditId === audit.id)
-          const isRunning = runningId === audit.id
+          const isRunning = run.running && run.audit?.id === audit.id
           return (
             <div key={audit.id} className="border border-border rounded-lg p-4 space-y-2">
               <div className="flex items-start justify-between">
@@ -327,7 +258,7 @@ export function AccessibilityPage() {
                     {tl?.name ?? 'Unknown list'} · {tl?.urls.length ?? 0} URLs
                   </p>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    Engine: {audit.engine} · {audit.a11yConfig?.minSeverity ?? 'minor'}+ severity
+                    Engine: {a11yEngineLabel(audit.engine)} · {audit.a11yConfig?.minSeverity ?? 'minor'}+ severity
                     {audit.config.mode === 'batch' && ` · batch x${audit.config.batchSize}`}
                   </p>
                 </div>
@@ -339,6 +270,14 @@ export function AccessibilityPage() {
                     className="text-xs px-2 py-1 border border-border rounded hover:bg-muted transition-colors"
                   >
                     Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDuplicate(audit)}
+                    aria-label={`Duplicate ${audit.name}`}
+                    className="text-xs px-2 py-1 border border-border rounded hover:bg-muted transition-colors"
+                  >
+                    Duplicate
                   </button>
                   <button
                     type="button"
@@ -354,7 +293,7 @@ export function AccessibilityPage() {
                 <button
                   type="button"
                   onClick={() => handleRun(audit)}
-                  disabled={runningId !== null}
+                  disabled={run.running}
                   className="px-3 py-1.5 bg-primary text-primary-foreground rounded-md text-xs font-medium hover:opacity-90 transition-opacity disabled:opacity-50"
                 >
                   {isRunning ? 'Running...' : 'Run Audit'}
@@ -432,8 +371,11 @@ export function AccessibilityPage() {
                 onChange={(e) => setForm({ ...form, engine: e.target.value })}
                 className="w-full px-3 py-2 border border-border rounded-md text-sm bg-background focus:outline-none focus:ring-2 focus:ring-primary"
               >
-                <option value="static">Static HTML (fast)</option>
-                <option value="axe-core">axe-core (headless browser)</option>
+                {A11Y_ENGINES.map((e) => (
+                  <option key={e.value} value={e.value}>
+                    {e.label} ({e.description})
+                  </option>
+                ))}
               </select>
             </div>
             <div>
@@ -525,8 +467,9 @@ export function AccessibilityPage() {
               ))}
             </div>
             <p className="text-[10px] text-muted-foreground mt-1">
-              WCAG levels are cumulative; axe adds native EN 301 549 and Section 508 tags. Best practices only apply to
-              the axe-core engine.
+              WCAG levels are cumulative; axe adds native EN 301 549 and Section 508 tags. IBM Equal Access checks
+              Section 508, EN 301 549 and best practices with its IBM Accessibility rule set. Best practices don't apply
+              to the static engine.
             </p>
           </fieldset>
           <div className="flex gap-2">
