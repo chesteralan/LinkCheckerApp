@@ -1,6 +1,6 @@
 use crate::models::{
-    A11yReport, A11yReportInfo, AppData, AuditRun, LinkCheckScan, LinkCheckScanInfo, RunFileInfo,
-    RunSummary, DATA_SCHEMA_VERSION,
+    A11yReport, A11yReportInfo, A11ySingleScanInfo, AppData, AuditRun, LinkCheckScan,
+    LinkCheckScanInfo, RunFileInfo, RunSummary, DATA_SCHEMA_VERSION, SINGLE_URL_AUDIT_ID,
 };
 use chrono::{DateTime, NaiveDateTime, Utc};
 use serde::de::IgnoredAny;
@@ -527,6 +527,40 @@ impl Storage {
             .collect()
     }
 
+    /// Single-URL scans, newest first. Only reports whose header names the
+    /// single-URL audit id are read in full.
+    pub fn list_a11y_single_scans(&self) -> Vec<A11ySingleScanInfo> {
+        self.history_entries(&self.a11y_history_dir(), A11Y_PREFIX)
+            .into_iter()
+            .filter_map(|e| {
+                let header = read_json::<HistoryHeader>(&e.path)?;
+                if header.audit_id != SINGLE_URL_AUDIT_ID {
+                    return None;
+                }
+                let r = read_json::<A11yReport>(&e.path)?;
+                let page = r.results.first();
+                let url = r
+                    .single_url
+                    .clone()
+                    .or_else(|| page.map(|p| p.url.clone()))
+                    .unwrap_or_default();
+                Some(A11ySingleScanInfo {
+                    id: r.id,
+                    url,
+                    started_at: r.started_at,
+                    timestamp_ms: e.sort_ts.timestamp_millis(),
+                    status: r.status,
+                    engine: r.engine,
+                    standards: r.standards,
+                    min_severity: r.min_severity,
+                    summary: r.summary,
+                    page_status: page.and_then(|p| p.status),
+                    error: page.and_then(|p| p.error.clone()),
+                })
+            })
+            .collect()
+    }
+
     pub fn delete_a11y_report(&self, report_id: &str) -> Result<(), String> {
         if let Some(path) = Self::filepath_by_id(&self.a11y_history_dir(), report_id) {
             std::fs::remove_file(&path).map_err(|e| e.to_string())?;
@@ -988,6 +1022,40 @@ mod tests {
         assert_eq!(list[0].id, "r2");
         assert_eq!(list[0].audit_id, "B");
         assert_eq!(list[1].started_at, "2026-01-01T00:00:00Z");
+    }
+
+    #[test]
+    fn list_a11y_single_scans_only_lists_single_url_reports() {
+        let t = TempDir::new();
+        let s = Storage::new(t.0.clone());
+        s.save_a11y_report(&report("audit-r", "A", "2026-01-03T00:00:00Z"))
+            .unwrap();
+        let mut failed = report("s1", SINGLE_URL_AUDIT_ID, "2026-01-01T00:00:00Z");
+        failed.status = "error".into();
+        failed.single_url = Some("https://a.test/".into());
+        s.save_a11y_report(&failed).unwrap();
+        let mut ok: A11yReport = serde_json::from_value(serde_json::json!({
+            "id": "s2", "auditId": SINGLE_URL_AUDIT_ID, "startedAt": "2026-01-02T00:00:00Z",
+            "completedAt": null, "status": "completed", "engine": "axe-core",
+            "results": [{"url": "https://b.test/", "pageTitle": null, "status": 200,
+                "statusText": "OK", "responseTimeMs": 1, "error": null, "issues": []}]
+        }))
+        .unwrap();
+        ok.summary.total_pages = 1;
+        s.save_a11y_report(&ok).unwrap();
+
+        let list = s.list_a11y_single_scans();
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].id, "s2");
+        // Older reports without `singleUrl` fall back to the page URL.
+        assert_eq!(list[0].url, "https://b.test/");
+        assert_eq!(list[0].engine.as_deref(), Some("axe-core"));
+        assert_eq!(list[0].page_status, Some(200));
+        assert_eq!(list[0].summary.total_pages, 1);
+        assert_eq!(list[1].id, "s1");
+        assert_eq!(list[1].url, "https://a.test/");
+        assert_eq!(list[1].status, "error");
+        assert!(list[1].page_status.is_none());
     }
 
     #[test]

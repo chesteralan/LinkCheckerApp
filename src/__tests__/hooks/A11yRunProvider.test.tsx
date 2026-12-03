@@ -99,6 +99,21 @@ describe('A11yRunProvider', () => {
     expect(result.current.running).toBe(true)
   })
 
+  it('runs a custom command and keeps the report it resolves with', async () => {
+    const report = { ...savedReport, id: 'single-1', auditId: 'single-url' }
+    const run = vi.fn().mockResolvedValue(report)
+    const { result } = renderHook(() => useA11yRun(), { wrapper })
+
+    act(() => {
+      result.current.start({ ...audit, id: 'single-url', name: 'https://a.test/' }, run)
+    })
+    await waitFor(() => expect(result.current.running).toBe(false))
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(mocked.runA11yAudit).not.toHaveBeenCalled()
+    expect(mocked.getA11yReport).not.toHaveBeenCalled()
+    expect(result.current.report).toEqual(report)
+  })
+
   it('reports a failed cancel and stays running', async () => {
     mocked.runA11yAudit.mockReturnValue(new Promise(() => {}))
     mocked.cancelA11yRun.mockRejectedValue('nope')

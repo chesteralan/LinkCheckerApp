@@ -49,6 +49,14 @@ export const A11Y_STANDARDS: { value: string; label: string }[] = [
   { value: 'bestpractice', label: 'Best practices' },
 ]
 
+/** `auditId` of reports from single-URL scans, which have no saved audit (backend `SINGLE_URL_AUDIT_ID`). */
+export const SINGLE_URL_AUDIT_ID = 'single-url'
+
+/** The URL a single-URL scan report scanned. */
+export function singleScanUrl(report: { singleUrl?: string | null; results: { url: string }[] }): string {
+  return report.singleUrl || report.results[0]?.url || ''
+}
+
 /** Accessibility audit engines (backend `A11yAudit.engine`). */
 export const A11Y_ENGINES: { value: string; label: string; description: string }[] = [
   { value: 'static', label: 'Static HTML', description: 'fast' },

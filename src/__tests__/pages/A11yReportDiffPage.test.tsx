@@ -57,6 +57,31 @@ describe('A11yReportDiffPage', () => {
     mocked.listA11yAudits.mockReset().mockResolvedValue([])
   })
 
+  it('compares two single URL scans of different pages', async () => {
+    const a = {
+      ...report('ra', '2026-01-01T00:00:00Z', [page('https://staging.test/p', 1)]),
+      auditId: 'single-url',
+      singleUrl: 'https://staging.test/p',
+      engine: 'static',
+    }
+    const b = {
+      ...report('rb', '2026-01-02T00:00:00Z', [page('https://prod.test/p', 2)]),
+      auditId: 'single-url',
+      singleUrl: 'https://prod.test/p',
+      engine: 'axe-core',
+    }
+    mocked.getA11yReport.mockImplementation(async (id: string) => (id === 'ra' ? a : b))
+    renderDiff('rb', 'ra')
+
+    expect(await screen.findByText(/Single URL scan of https:\/\/staging\.test\/p/)).toBeInTheDocument()
+    expect(screen.getByText(/Single URL scan of https:\/\/prod\.test\/p/)).toBeInTheDocument()
+    expect(screen.getByText('A: https://staging.test/p')).toBeInTheDocument()
+    expect(screen.getByText('B: https://prod.test/p')).toBeInTheDocument()
+    expect(screen.getByText(/1 regressions/)).toBeInTheDocument()
+    expect(screen.queryByText(/new pages/)).not.toBeInTheDocument()
+    expect(screen.getByRole('note')).toHaveTextContent('different engines (Static HTML and axe-core)')
+  })
+
   it('orders by time and does not count errored pages as resolved (A-22, A-23)', async () => {
     const older = report('old', '2026-01-01T00:00:00Z', [page('/p', 0), page('/e', 3)])
     const newer = report('new', '2026-02-01T00:00:00Z', [

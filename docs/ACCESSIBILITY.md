@@ -9,6 +9,7 @@ Accessibility checks run in three places. All three use the same static rule eng
 | Entry point | Where | Engine | Config |
 |---|---|---|---|
 | **Accessibility audits** (sidebar → Accessibility, `/accessibility`) | `src-tauri/src/commands/a11y.rs`, `a11y_runner.rs`, `a11y_browser.rs` | `static`, `axe-core` or `equal-access` | Per audit: `A11yAudit.a11y_config` + `AuditConfig` |
+| **Single URL scans** (Accessibility → Scan a single URL, `/accessibility/single`) | Same as audits, via `run_a11y_single_scan` | `static`, `axe-core` or `equal-access` | Per scan, chosen in the form. See [Single URL scans](#single-url-scans-srcpagesa11ysinglescanpagetsx-route-accessibilitysingle) |
 | **Check-template check type** `accessibility` | `run_accessibility_check` in `src-tauri/src/checker.rs` | static only | `SelectorCheck.a11y_config` (defaults when absent) |
 | **Link scan** "include accessibility" option | `scan_a11y` in `src-tauri/src/commands/runs.rs` | static only | Always `A11yCheckConfig::default()` |
 
@@ -20,7 +21,7 @@ The rest of this document covers the standalone audits unless it says otherwise.
 - **`A11yAudit`**: `id`, `name`, `target_list_id`, `engine` (`"static"` | `"axe-core"` | `"equal-access"`, default `"static"`), `a11y_config`, `config: AuditConfig` (mode, batch size, timeout, headers, cookies), `origin_override`, `url_postfix`, `created_at`, `pinned`, `folder`.
 - **`A11yIssue`**: `issue_type` (rule id), `element` (tag name), `selector`, `message`, `severity` (`critical` | `serious` | `moderate` | `minor`), `wcag` (criterion such as `"1.1.1"`, or `""`), `standards: Vec<String>`, `help_url`.
 - **`A11yPageResult`**: `url`, `page_title`, `status`, `status_text`, `response_time_ms`, `error`, `issues`.
-- **`A11yReport`**: `id`, `audit_id`, `started_at`, `completed_at`, `status` (`running` | `completed` | `cancelled` | `error`), `results`, `summary: A11ySummary`, `standards` (a copy of the audit's selected standards at run time).
+- **`A11yReport`**: `id`, `audit_id`, `started_at`, `completed_at`, `status` (`running` | `completed` | `cancelled` | `error`), `results`, `summary: A11ySummary`, `standards` (a copy of the audit's selected standards at run time), and `single_url` (the scanned URL on single URL scans, whose `audit_id` is `"single-url"`).
 - **`A11ySummary`**: `total_pages`, `pages_with_issues`, `errored`, `critical`, `serious`, `moderate`, `minor`. Errored pages count toward `errored` only. Their issues are not counted, and they cannot have any.
 
 ### Tauri commands (`src-tauri/src/commands/a11y.rs`, wrappers in `src/lib/tauri.ts`)
@@ -32,6 +33,8 @@ The rest of this document covers the standalone audits unless it says otherwise.
 | `cancel_a11y_run` | Sets the shared cancel flag |
 | `list_a11y_reports` / `get_a11y_report` / `delete_a11y_report` | Report history |
 | `rerun_a11y_pages { reportId, urls? }` | Re-scans errored pages (or the given URLs) and merges the results into the report. See [Re-running errored pages](#re-running-errored-pages). |
+| `run_a11y_single_scan { url, engine, a11yConfig, config }` | Scans one URL without a saved audit and returns the saved report |
+| `list_a11y_single_scans` | Single URL scans, newest first |
 
 Events emitted during a run: `a11y:progress` `{checked, total}`, `a11y:result` (one `A11yPageResult`), `a11y:complete` (the final report), `a11y:cancelled`, `a11y:error` `{message}`. The page that listens for them is `src/pages/AccessibilityPage.tsx`.
 
@@ -344,6 +347,34 @@ Scores are computed only in the frontend and are never stored.
 
 The score drops quickly: 10 critical issues on a page bring it to 0. The axe engine can report up to 25 nodes per rule, so its pages tend to score lower than static-engine pages.
 
+## Single URL scans (`src/pages/A11ySingleScanPage.tsx`, route `/accessibility/single`)
+
+A single URL scan checks one page without creating an audit or a target list, and any two of them can be compared. Open it with **Scan a single URL** on the Accessibility page.
+
+### Running a scan
+
+- The form takes a URL, engine, minimum severity, timeout and standards. A URL without a scheme gets `https://`. Rule categories are not offered; they default to all.
+- The last-used settings are kept in `localStorage['a11y-single-scan-settings']`, so repeat scans for a comparison use the same rules.
+- **Scan** calls `A11yRunProvider.start` with a synthetic audit (id `SINGLE_URL_AUDIT_ID`, name = the URL) and a `run` callback that invokes `run_a11y_single_scan`, then opens the run page at `/accessibility/audits/single-url/run`. Scans share the one-job-at-a-time limit with audits.
+- On the backend, `run_a11y_single_scan { url, engine, a11yConfig, config }` validates the URL (http or https, with a host), builds an unsaved `A11yAudit` with id `"single-url"` and a one-URL `TargetList`, and runs it through the same `execute_a11y_run` path as `run_a11y_audit`: same engines, events, partial saves, failure record and pruning. It resolves with the saved report.
+
+### Storage
+
+Single URL scans are ordinary `A11yReport` files in `a11y-history/`, with `auditId: "single-url"` and `singleUrl` set to the scanned URL (`build_report` sets it whenever the audit id is `"single-url"`). They follow the same retention. `list_a11y_single_scans` reads only the reports whose header has that audit id and returns `A11ySingleScanInfo` (id, URL, date, status, engine, standards, minimum severity, summary, the page's HTTP status and error), newest first. Audit pages never show them, because they filter reports by audit id.
+
+### History and comparing
+
+- The page lists every single URL scan with its URL, date, engine, standards, issue counts by severity (or the error) and page score (`singlePageScore`, computed from the summary). Clicking a scan opens its report. Each scan can be deleted.
+- Tick two scans and click **Compare selected** to open the report diff. Ticking a third scan drops the earliest pick. When the two scans used different engines, the page warns that many differences will come from the engines.
+- The report page treats a single scan specially: its title is the URL, its back link returns to this page, **Compare** lists every other single scan (with its URL), and the score trend covers scans of the same URL only.
+- **Re-run failed** works on single scans too. `rerun_a11y_pages` builds the synthetic audit from the report, so it scans with the report's stored engine and rules. Network settings are not stored on reports, so a re-run uses the default timeout.
+
+### Comparing different URLs
+
+When both reports in a diff are single URL scans, `diffReports` is called with `pairSinglePages`, so the two pages are compared with each other even when their URLs differ (for example the same page on staging and production). The diff row shows both URLs as `A:` and `B:`. Without this, different URLs would show as one added and one removed page. Issues are still matched by type and count, as in any diff.
+
+The diff page labels each side `Single URL scan of <url>`, and for any two reports scanned with different engines it shows a note that many differences come from the engines.
+
 ---
 
 ## Reports UI
@@ -375,7 +406,7 @@ The score drops quickly: 10 critical issues on a page bring it to 0. The axe eng
 
 ### Report diff (`src/pages/A11yReportDiffPage.tsx`, route `/accessibility/reports/diff/:idA/:idB`)
 
-`diffReports(a, b)` matches pages by URL:
+`diffReports(a, b)` matches pages by URL (except for two single URL scans, which are paired; see [Comparing different URLs](#comparing-different-urls)):
 
 - A URL found only in B is **added**; one found only in A is **removed**.
 - For each URL in both, issues are counted per `issue_type`. For every type, the excess in B counts as **new** issues and the excess in A counts as **resolved**. For example, a type going from 3 to 1 means 2 resolved. Matching is by count only, not by selector or element.

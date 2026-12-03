@@ -5,7 +5,10 @@ use uuid::Uuid;
 
 use crate::a11y_browser::BrowserEngine;
 use crate::a11y_runner::{build_report, emit_error, sanitize_audit_config};
-use crate::models::{A11yAudit, A11yCheckConfig, A11yReport, A11yReportInfo, AuditConfig};
+use crate::models::{
+    A11yAudit, A11yCheckConfig, A11yReport, A11yReportInfo, A11ySingleScanInfo, AuditConfig,
+    TargetList, SINGLE_URL_AUDIT_ID,
+};
 use crate::AppState;
 
 #[derive(Deserialize)]
@@ -154,11 +157,26 @@ pub async fn run_a11y_audit(
         }
     };
 
+    execute_a11y_run(&app, &state, &audit, &target_list)
+        .await
+        .map(|_| ())
+}
+
+/// Run `audit` over `target_list`, save the report and emit the terminal
+/// events. Exactly one terminal event is emitted on every exit path once the
+/// job is accepted: `a11y:complete` (completed), `a11y:cancelled` followed by
+/// `a11y:complete` (cancelled), or `a11y:error`.
+async fn execute_a11y_run(
+    app: &AppHandle,
+    state: &AppState,
+    audit: &A11yAudit,
+    target_list: &TargetList,
+) -> Result<A11yReport, String> {
     let report_id = Uuid::new_v4().to_string();
     let guard = match state.a11y_runner.begin(&report_id) {
         Ok(g) => g,
         Err(e) => {
-            emit_error(&app, None, &e);
+            emit_error(app, None, &e);
             return Err(e);
         }
     };
@@ -167,10 +185,10 @@ pub async fn run_a11y_audit(
     let outcome = match BrowserEngine::from_id(&audit.engine) {
         Some(engine) => {
             crate::a11y_browser::run_browser_audit(
-                &app,
-                &audit,
+                app,
+                audit,
                 engine,
-                &target_list,
+                target_list,
                 &report_id,
                 token,
             )
@@ -178,7 +196,7 @@ pub async fn run_a11y_audit(
         }
         None => {
             Ok(
-                crate::a11y_runner::run_static_audit(&app, &audit, &target_list, &report_id, token)
+                crate::a11y_runner::run_static_audit(app, audit, target_list, &report_id, token)
                     .await,
             )
         }
@@ -191,7 +209,7 @@ pub async fn run_a11y_audit(
             let now = Utc::now().to_rfc3339();
             let failed = build_report(
                 &report_id,
-                &audit,
+                audit,
                 now.clone(),
                 Some(now),
                 "error",
@@ -199,7 +217,7 @@ pub async fn run_a11y_audit(
             );
             let _ = state.storage.save_a11y_report(&failed);
             drop(guard);
-            emit_error(&app, Some(&report_id), &e);
+            emit_error(app, Some(&report_id), &e);
             return Err(e);
         }
     };
@@ -210,17 +228,110 @@ pub async fn run_a11y_audit(
     drop(guard);
     if let Err(e) = saved {
         let msg = format!("Failed to save accessibility report: {}", e);
-        emit_error(&app, Some(&report_id), &msg);
+        emit_error(app, Some(&report_id), &msg);
         return Err(msg);
     }
 
-    crate::commands::runs::prune_after_run(&state);
+    crate::commands::runs::prune_after_run(state);
 
     if report.status == "cancelled" {
         let _ = app.emit("a11y:cancelled", &report);
     }
     let _ = app.emit("a11y:complete", &report);
-    Ok(())
+    Ok(report)
+}
+
+/// Normalise the URL of a single-URL scan: trim it, add `https://` when no
+/// scheme is given, and accept only http(s) URLs with a host.
+fn single_scan_url(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Enter a URL to scan".into());
+    }
+    let with_scheme = if trimmed.contains("://") {
+        trimmed.to_string()
+    } else {
+        format!("https://{}", trimmed)
+    };
+    let parsed =
+        reqwest::Url::parse(&with_scheme).map_err(|_| format!("Invalid URL: {}", trimmed))?;
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+        return Err("Only http(s) URLs can be scanned".into());
+    }
+    Ok(parsed.to_string())
+}
+
+/// The unsaved audit a single-URL scan runs as. Its id is
+/// [`SINGLE_URL_AUDIT_ID`] and its name is the URL, which `build_report`
+/// stores as the report's `single_url`.
+fn single_scan_audit(
+    url: &str,
+    engine: String,
+    a11y_config: A11yCheckConfig,
+    mut config: AuditConfig,
+) -> A11yAudit {
+    sanitize_audit_config(&mut config);
+    A11yAudit {
+        id: SINGLE_URL_AUDIT_ID.into(),
+        name: url.into(),
+        target_list_id: String::new(),
+        engine,
+        a11y_config,
+        config,
+        origin_override: None,
+        url_postfix: None,
+        created_at: Utc::now().to_rfc3339(),
+        pinned: false,
+        folder: None,
+    }
+}
+
+/// Scan one URL without a saved audit or target list. The report is saved
+/// like an audit report, with `auditId` [`SINGLE_URL_AUDIT_ID`] and
+/// `singleUrl` set, and emits the same events. Resolves with the saved report.
+#[tauri::command(rename_all = "camelCase")]
+pub async fn run_a11y_single_scan(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    url: String,
+    engine: Option<String>,
+    a11y_config: Option<A11yCheckConfig>,
+    config: Option<AuditConfig>,
+) -> Result<A11yReport, String> {
+    let url = match single_scan_url(&url) {
+        Ok(u) => u,
+        Err(e) => {
+            emit_error(&app, None, &e);
+            return Err(e);
+        }
+    };
+    let audit = single_scan_audit(
+        &url,
+        engine
+            .filter(|e| !e.is_empty())
+            .unwrap_or_else(|| "static".into()),
+        a11y_config.unwrap_or_default(),
+        config.unwrap_or_default(),
+    );
+    let now = Utc::now().to_rfc3339();
+    let target_list = TargetList {
+        id: String::new(),
+        name: url.clone(),
+        urls: vec![url],
+        created_at: now.clone(),
+        updated_at: now,
+        pinned: false,
+        folder: None,
+    };
+    execute_a11y_run(&app, &state, &audit, &target_list).await
+}
+
+/// Single-URL scans, newest first.
+#[tauri::command]
+pub fn list_a11y_single_scans(
+    state: State<'_, AppState>,
+) -> Result<Vec<A11ySingleScanInfo>, String> {
+    Ok(state.storage.list_a11y_single_scans())
 }
 
 /// Cancel the active accessibility run or re-run, if any.
@@ -263,12 +374,28 @@ pub async fn rerun_a11y_pages(
     let (audit, report) = {
         let data = state.lock_data();
         let report = state.storage.load_a11y_report(&report_id)?;
-        let audit = data
-            .a11y_audits
-            .iter()
-            .find(|a| a.id == report.audit_id)
-            .ok_or_else(|| "Accessibility audit not found".to_string())?
-            .clone();
+        let audit = if report.audit_id == SINGLE_URL_AUDIT_ID {
+            // Single-URL scans have no saved audit; the report's own engine
+            // and rules are applied by `rerun_audit` below. The network
+            // settings are not stored on reports, so defaults are used.
+            let url = report
+                .single_url
+                .clone()
+                .or_else(|| report.results.first().map(|r| r.url.clone()))
+                .unwrap_or_default();
+            single_scan_audit(
+                &url,
+                "static".into(),
+                A11yCheckConfig::default(),
+                AuditConfig::default(),
+            )
+        } else {
+            data.a11y_audits
+                .iter()
+                .find(|a| a.id == report.audit_id)
+                .ok_or_else(|| "Accessibility audit not found".to_string())?
+                .clone()
+        };
         (audit, report)
     };
 
@@ -494,6 +621,66 @@ mod tests {
         report.results.push(p);
         assert_eq!(infer_report_engine(&report), Some("equal-access"));
         assert_eq!(rerun_audit(&audit, &report).engine, "equal-access");
+    }
+
+    #[test]
+    fn single_scan_url_normalises_and_validates() {
+        assert_eq!(
+            single_scan_url(" example.com ").unwrap(),
+            "https://example.com/"
+        );
+        assert_eq!(
+            single_scan_url("http://a.test/p?q=1").unwrap(),
+            "http://a.test/p?q=1"
+        );
+        assert!(single_scan_url("").is_err());
+        assert!(single_scan_url("   ").is_err());
+        assert!(single_scan_url("ftp://a.test/").is_err());
+        assert!(single_scan_url("https://").is_err());
+    }
+
+    #[test]
+    fn single_scan_report_records_its_url() {
+        let config = AuditConfig {
+            batch_size: 0,
+            ..AuditConfig::default()
+        };
+        let audit = single_scan_audit(
+            "https://a.test/",
+            "equal-access".into(),
+            A11yCheckConfig::default(),
+            config,
+        );
+        assert_eq!(audit.id, SINGLE_URL_AUDIT_ID);
+        // sanitize_audit_config clamps the batch size
+        assert!(audit.config.batch_size >= 1);
+        let report = build_report("r", &audit, "s".into(), None, "completed", vec![]);
+        assert_eq!(report.audit_id, SINGLE_URL_AUDIT_ID);
+        assert_eq!(report.single_url.as_deref(), Some("https://a.test/"));
+        assert_eq!(report.engine.as_deref(), Some("equal-access"));
+
+        // Reports from saved audits have no single URL.
+        let report = build_report(
+            "r",
+            &super::tests::audit(),
+            "s".into(),
+            None,
+            "completed",
+            vec![],
+        );
+        assert!(report.single_url.is_none());
+
+        // Re-runs of single scans keep the report's engine.
+        let scan = rerun_audit(
+            &single_scan_audit(
+                "https://a.test/",
+                "static".into(),
+                A11yCheckConfig::default(),
+                AuditConfig::default(),
+            ),
+            &build_report("r", &audit, "s".into(), None, "completed", vec![]),
+        );
+        assert_eq!(scan.engine, "equal-access");
     }
 
     #[test]

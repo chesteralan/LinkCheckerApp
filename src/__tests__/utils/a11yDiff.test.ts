@@ -47,6 +47,37 @@ describe('isScorable', () => {
   })
 })
 
+describe('diffReports with pairSinglePages', () => {
+  it('compares two one-page reports even when their URLs differ', () => {
+    const a = report('a', '2026-01-01T00:00:00Z', [page('https://staging.test/p', [issue('x'), issue('y')])])
+    const b = report('b', '2026-01-02T00:00:00Z', [page('https://prod.test/p', [issue('y'), issue('z')])])
+
+    const [d, ...rest] = diffReports(a, b, { pairSinglePages: true })
+    expect(rest).toEqual([])
+    expect(d.kind).toBe('regression')
+    expect(d.url).toBe('https://staging.test/p')
+    expect(d.urlB).toBe('https://prod.test/p')
+    expect(d.addedIssues.map((i) => i.issueType)).toEqual(['z'])
+    expect(d.resolvedIssues.map((i) => i.issueType)).toEqual(['x'])
+  })
+
+  it('matches by URL without the option, and leaves urlB unset for the same URL', () => {
+    const a = report('a', 's', [page('https://staging.test/p', [])])
+    const b = report('b', 's', [page('https://prod.test/p', [])])
+    expect(diffReports(a, b).map((d) => d.kind)).toEqual(['added', 'removed'])
+
+    const same = diffReports(a, report('c', 's', [page('https://staging.test/p', [])]), { pairSinglePages: true })
+    expect(same).toHaveLength(1)
+    expect(same[0].urlB).toBeUndefined()
+  })
+
+  it('does not pair reports with more than one page', () => {
+    const a = report('a', 's', [page('https://a.test/1', []), page('https://a.test/2', [])])
+    const b = report('b', 's', [page('https://b.test/1', [])])
+    expect(diffReports(a, b, { pairSinglePages: true })).toHaveLength(3)
+  })
+})
+
 describe('diffReports', () => {
   it('classifies regressions, improvements and unchanged pages', () => {
     const a = report('a', '2026-01-01T00:00:00Z', [

@@ -19,8 +19,13 @@ export interface A11yRunState {
 }
 
 export interface A11yRunContextValue extends A11yRunState {
-  /** Starts scanning `audit`. Returns false (and does nothing) while another scan is running. */
-  start: (audit: A11yAudit) => boolean
+  /**
+   * Starts scanning `audit`. `run` invokes the backend command; it defaults to running the saved
+   * audit (`runA11yAudit`). Single-URL scans pass a synthetic audit with id `SINGLE_URL_AUDIT_ID`
+   * and a `run` that calls `runA11ySingleScan`. Returns false (and does nothing) while another scan
+   * is running.
+   */
+  start: (audit: A11yAudit, run?: () => Promise<A11yReport | void>) => boolean
   cancel: () => Promise<void>
 }
 

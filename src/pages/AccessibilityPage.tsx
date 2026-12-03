@@ -189,16 +189,25 @@ export function AccessibilityPage() {
           <h2 className="text-2xl font-bold">Accessibility Audits</h2>
           <p className="text-sm text-muted-foreground mt-1">WCAG scans across all URLs in a target list.</p>
         </div>
-        <button
-          onClick={() => {
-            setSaveError(null)
-            setForm(EMPTY_FORM)
-            setShowForm(true)
-          }}
-          className="px-4 py-2 bg-primary text-primary-foreground rounded-md text-sm font-medium hover:opacity-90 transition-opacity"
-        >
-          + New Audit
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => navigate('/accessibility/single')}
+            className="px-4 py-2 border border-border rounded-md text-sm font-medium hover:bg-muted transition-colors"
+          >
+            Scan a single URL
+          </button>
+          <button
+            onClick={() => {
+              setSaveError(null)
+              setForm(EMPTY_FORM)
+              setShowForm(true)
+            }}
+            className="px-4 py-2 bg-primary text-primary-foreground rounded-md text-sm font-medium hover:opacity-90 transition-opacity"
+          >
+            + New Audit
+          </button>
+        </div>
       </div>
 
       {loadError && (

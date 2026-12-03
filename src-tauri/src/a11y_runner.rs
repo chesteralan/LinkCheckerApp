@@ -220,6 +220,7 @@ pub(crate) fn build_report(
         engine: Some(audit.engine.clone()),
         min_severity: Some(audit.a11y_config.min_severity.clone()),
         categories: Some(audit.a11y_config.categories.clone()),
+        single_url: (audit.id == SINGLE_URL_AUDIT_ID).then(|| audit.name.clone()),
     }
 }
 

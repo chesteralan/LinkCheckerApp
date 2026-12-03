@@ -29,3 +29,20 @@ export function reportScore(report: A11yReport): number | null {
   const avg = scored.reduce((n, r) => n + pageScore(r.issues), 0) / scored.length
   return Math.round(avg)
 }
+
+/**
+ * Score of a one-page report from its summary, matching `reportScore` for that page: null when the
+ * page errored or had no response.
+ */
+export function singlePageScore(
+  summary: { critical: number; serious: number; moderate: number; minor: number },
+  scorable: boolean,
+): number | null {
+  if (!scorable) return null
+  const penalty =
+    summary.critical * issueWeight('critical') +
+    summary.serious * issueWeight('serious') +
+    summary.moderate * issueWeight('moderate') +
+    summary.minor * issueWeight('minor')
+  return Math.max(0, 100 - penalty)
+}

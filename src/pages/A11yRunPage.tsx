@@ -2,7 +2,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { useA11yRun } from '@/hooks/useA11yRun'
 import { useStore } from '@/hooks/useStore'
 import { A11yIssuesList, A11ySeverityBadge } from '@/components/A11yIssuesList'
-import { a11yEngineLabel } from '@/utils/constants'
+import { SINGLE_URL_AUDIT_ID, a11yEngineLabel } from '@/utils/constants'
 import type { A11yPageResult } from '@/types'
 
 const SEVERITIES = ['critical', 'serious', 'moderate', 'minor'] as const
@@ -83,13 +83,14 @@ export function A11yRunPage() {
   const run = useA11yRun()
   const { targetLists } = useStore()
 
+  const single = auditId === SINGLE_URL_AUDIT_ID
   const back = (
     <button
       type="button"
-      onClick={() => navigate('/accessibility')}
+      onClick={() => navigate(single ? '/accessibility/single' : '/accessibility')}
       className="text-sm text-muted-foreground hover:text-foreground"
     >
-      ← Accessibility
+      {single ? '← Single URL scans' : '← Accessibility'}
     </button>
   )
 
@@ -98,7 +99,9 @@ export function A11yRunPage() {
       <div className="space-y-4">
         {back}
         <p className="text-muted-foreground text-sm">
-          No scan of this audit is running. Start one from the Accessibility page.
+          {single
+            ? 'No single URL scan is running. Start one from the Single URL scans page.'
+            : 'No scan of this audit is running. Start one from the Accessibility page.'}
         </p>
       </div>
     )
@@ -109,7 +112,7 @@ export function A11yRunPage() {
   const issueTotals = severityCounts(results.flatMap((r) => r.issues))
   const issueCount = results.reduce((n, r) => n + r.issues.length, 0)
   const errored = results.filter((r) => r.error).length
-  const total = progress?.total ?? report?.results.length ?? targetList?.urls.length ?? 0
+  const total = single ? 1 : (progress?.total ?? report?.results.length ?? targetList?.urls.length ?? 0)
   const pct = total > 0 ? Math.min(100, (results.length / total) * 100) : 0
 
   let heading = `Scanning ${audit.name}`
@@ -126,8 +129,8 @@ export function A11yRunPage() {
         <div>
           <h1 className="text-2xl font-bold">{heading}</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            {targetList?.name ?? 'Unknown list'} · Engine: {a11yEngineLabel(audit.engine)} ·{' '}
-            {audit.a11yConfig?.minSeverity ?? 'minor'}+ severity
+            {single ? 'Single URL scan' : (targetList?.name ?? 'Unknown list')} · Engine:{' '}
+            {a11yEngineLabel(audit.engine)} · {audit.a11yConfig?.minSeverity ?? 'minor'}+ severity
           </p>
         </div>
         {running ? (

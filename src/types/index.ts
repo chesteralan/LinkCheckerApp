@@ -177,6 +177,8 @@ export interface A11yReport {
   engine?: string | null
   minSeverity?: string | null
   categories?: string[] | null
+  /** The scanned URL on single-URL scans (`auditId` is `SINGLE_URL_AUDIT_ID`); null on audit reports. */
+  singleUrl?: string | null
 }
 
 export interface A11yReportInfo {
@@ -184,6 +186,23 @@ export interface A11yReportInfo {
   auditId: string
   startedAt: string
   timestampMs: number
+}
+
+/** A single-URL scan in the scan history (`list_a11y_single_scans`). */
+export interface A11ySingleScanInfo {
+  id: string
+  url: string
+  startedAt: string
+  timestampMs: number
+  status: string
+  engine: string | null
+  standards: string[]
+  minSeverity: string | null
+  summary: A11ySummary
+  /** HTTP status of the page, when it was reached. */
+  pageStatus: number | null
+  /** Why the page could not be scanned, if it could not. */
+  error: string | null
 }
 
 export interface LinkCheckResult {
