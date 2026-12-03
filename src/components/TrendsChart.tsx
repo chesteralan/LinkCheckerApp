@@ -50,7 +50,8 @@ export function TrendsChart({ auditId }: { auditId: string }) {
   }, [auditId])
 
   if (loading) return <p className="text-sm text-muted-foreground">Loading trends...</p>
-  if (runs.length < 2) return <p className="text-sm text-muted-foreground">Need at least 2 completed runs to show trends.</p>
+  if (runs.length < 2)
+    return <p className="text-sm text-muted-foreground">Need at least 2 completed runs to show trends.</p>
 
   const data = bucketRuns(runs)
 
@@ -77,7 +78,13 @@ export function TrendsChart({ auditId }: { auditId: string }) {
             <XAxis dataKey="date" tick={{ fontSize: 11 }} />
             <YAxis tick={{ fontSize: 11 }} />
             <Tooltip />
-            <Line type="monotone" dataKey="avgResponseMs" stroke="hsl(var(--primary))" name="Avg Response (ms)" dot={{ r: 3 }} />
+            <Line
+              type="monotone"
+              dataKey="avgResponseMs"
+              stroke="hsl(var(--primary))"
+              name="Avg Response (ms)"
+              dot={{ r: 3 }}
+            />
           </LineChart>
         </ResponsiveContainer>
       </div>
